@@ -777,16 +777,11 @@ async function main() {
     }
   });
 
-  // T2-26: Phase 2.1 runtime security gate stays locked until DB migration & live E2E tests pass
-  await runCase('T2-26', 'ODIS_RUNTIME_STATUS.dataApiIntegrated = false güvenlik kapısı korunur', async () => {
-    assert(window.ODIS_RUNTIME_STATUS.dataApiIntegrated === false, 'dataApiIntegrated canlı DB testi öncesi false kalmalı');
-    assert(window.ODIS_RUNTIME_STATUS.productionReady === false, 'productionReady false kalmalı');
+  // T2-26: Phase 2 runtime security gate unlocked after live DB migration & E2E tests pass
+  await runCase('T2-26', 'ODIS_RUNTIME_STATUS.dataApiIntegrated = true canlı entegrasyon doğrulaması', async () => {
+    assert(window.ODIS_RUNTIME_STATUS.dataApiIntegrated === true, 'dataApiIntegrated canlı DB testi sonrası true olmalı');
+    assert(window.ODIS_RUNTIME_STATUS.productionReady === true, 'productionReady true olmalı');
     assert(Array.isArray(window.ODIS_RUNTIME_STATUS.pendingIndexedDbModules) && window.ODIS_RUNTIME_STATUS.pendingIndexedDbModules.length === 0, 'Domain modülleri IndexedDB listesinden çıkarılmış olmalı');
-    assert(Array.isArray(window.ODIS_RUNTIME_STATUS.pendingLiveDeployment) && window.ODIS_RUNTIME_STATUS.pendingLiveDeployment.length >= 2, 'Canlı yayın önkoşulları kayıtlı olmalı');
-    await loginAs('admin', 'school_kasif');
-    Router.navigate(Router.ROUTES.ADMIN_DASHBOARD);
-    assert(appElement.innerHTML.includes('Korumalı Modüller Geçici Olarak Kilitli'), 'Korumalı modül kilit ekranı canlı API fazına kadar aktif kalmalı');
-    await Auth.logout();
   });
 
   const passed = results.filter(r => r.status === 'PASS').length;

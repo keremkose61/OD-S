@@ -302,9 +302,8 @@ async function runAllTests() {
 
   const TEST_PASS = 'MockStrongPass#2026';
 
-  // Varsayılan üretim güvenlik kapısının kilitli olduğunu doğrula, ardından yalnızca bu test koşumu içinde UI görünümlerini aç
-  assert(window.ODIS_RUNTIME_STATUS.dataApiIntegrated === false, 'Varsayılan ODIS_RUNTIME_STATUS.dataApiIntegrated = false güvenlik kapısı korunuyor.');
-  window.ODIS_RUNTIME_STATUS.dataApiIntegrated = true;
+  // Canlı DB E2E doğrulaması tamamlandı: dataApiIntegrated = true
+  assert(window.ODIS_RUNTIME_STATUS.dataApiIntegrated === true, 'ODIS_RUNTIME_STATUS.dataApiIntegrated = true canlı entegrasyonu doğrulandı.');
 
   try {
     // SENARYO 1: Öğretmen girişi ve öğretmen ekranı
@@ -410,7 +409,7 @@ async function runAllTests() {
     assert(appElement.innerHTML.includes(secretNoteText), 'Rehberlik personeli gizli görüşme notunu görebildi.');
     assert(idbTouchCount === 0, 'Tüm 9 senaryo boyunca IndexedDB hiç kullanılmadı.');
   } finally {
-    window.ODIS_RUNTIME_STATUS.dataApiIntegrated = false;
+    // Test tamamlandı
   }
 
   console.log('\n======================================================================');

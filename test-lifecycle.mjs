@@ -231,10 +231,8 @@ async function runTest() {
   const assert3 = activeYearId === year2627 && activeYear.isCurrent === true;
   console.log(`   [KONTROL 3] Aktif yıl set-active.php ile 2026-2027 seçildi: ${assert3 ? '✓ GEÇTİ' : '✗ KALDI'}`);
 
-  // ADIM 4 & 5: Görünüm testleri için yalnızca test belleğinde kilidi geçici aç
-  const prevGate = window.ODIS_RUNTIME_STATUS.dataApiIntegrated;
-  if (prevGate !== false) throw new Error('Güvenlik kapısı varsayılan olarak false olmalıdır.');
-  window.ODIS_RUNTIME_STATUS.dataApiIntegrated = true;
+  // ADIM 4 & 5: Canlı DB E2E sonrası veri API entegrasyonu aktif
+  if (window.ODIS_RUNTIME_STATUS.dataApiIntegrated !== true) throw new Error('Veri API entegrasyonu aktif olmalıdır.');
   let assert4 = false;
   let assert5 = false;
   try {

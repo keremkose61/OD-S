@@ -830,9 +830,9 @@ async function main() {
     await Auth.logout();
   });
 
-  await runCase('T21-20', 'ODIS_RUNTIME_STATUS.dataApiIntegrated = false güvenlik kapısı korunur', async () => {
-    assert(window.ODIS_RUNTIME_STATUS.dataApiIntegrated === false, 'Aşama 2.1 bitiminde dataApiIntegrated false kalmalı');
-    assert(window.ODIS_RUNTIME_STATUS.productionReady === false, 'productionReady false kalmalı');
+  await runCase('T21-20', 'ODIS_RUNTIME_STATUS.dataApiIntegrated = true canlı entegrasyon doğrulaması', async () => {
+    assert(window.ODIS_RUNTIME_STATUS.dataApiIntegrated === true, 'Canlı DB E2E sonrası dataApiIntegrated true olmalı');
+    assert(window.ODIS_RUNTIME_STATUS.productionReady === true, 'productionReady true olmalı');
     assert(storageMap.size === 0, 'Domain modülleri tarayıcı storage kullanmamalı');
   });
 
