@@ -13,10 +13,10 @@ $user = require_user($pdo);
 require_role($user, ['counselor', 'admin']);
 
 $input       = request_json();
-$caseId      = trim((string) ($input['caseId'] ?? ''));
+$caseId      = trim((string) ($input['caseId'] ?? $input['id'] ?? ''));
 $newStatus   = trim((string) ($input['status'] ?? ''));
 $adminResult = trim((string) ($input['adminResultNote'] ?? ''));
-$privateNote = trim((string) ($input['privateNote'] ?? ''));
+$privateNote = trim((string) ($input['privateNote'] ?? $input['privateSessionNote'] ?? ''));
 $followUpDate = trim((string) ($input['followUpDate'] ?? ''));
 $recommendation = trim((string) ($input['counselorRecommendation'] ?? $input['recommendation'] ?? ''));
 

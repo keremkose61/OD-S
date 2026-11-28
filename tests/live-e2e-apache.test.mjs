@@ -4,8 +4,9 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { TEST_CONFIG } from './test-config.mjs';
 
-const BASE_URL = 'http://localhost/odis/backend/api';
+const BASE_URL = TEST_CONFIG.baseUrl;
 
 class ApiSession {
   constructor() {
@@ -106,7 +107,7 @@ test('E2E 03: Boş/geçersiz kimlik bilgisi ile giriş 422 veya 401 döner', asy
 
 test('E2E 04: Admin (odisadmin) canlı girişi ve me.php oturum doğrulaması', async () => {
   const session = new ApiSession();
-  const loginRes = await session.login('odisadmin', 'Admin.2026!Odis');
+  const loginRes = await session.login(TEST_CONFIG.admin.username, TEST_CONFIG.admin.password);
   assert.equal(loginRes.status, 200);
   assert.equal(loginRes.data.user.role, 'admin');
   assert.equal(loginRes.data.user.schoolId, 'school_kasif');
@@ -118,7 +119,7 @@ test('E2E 04: Admin (odisadmin) canlı girişi ve me.php oturum doğrulaması', 
 
 test('E2E 05: Akademik Yıllar API tam akışı (Listeleme, Oluşturma, Aktif Yapma)', async () => {
   const session = new ApiSession();
-  const loginRes = await session.login('odisadmin', 'Admin.2026!Odis');
+  const loginRes = await session.login(TEST_CONFIG.admin.username, TEST_CONFIG.admin.password);
   assert.equal(loginRes.status, 200);
 
   // Listeleme
@@ -160,7 +161,7 @@ test('E2E 05: Akademik Yıllar API tam akışı (Listeleme, Oluşturma, Aktif Ya
 
 test('E2E 06: Personel (Staff) API tam CRUD ve statü akışı', async () => {
   const session = new ApiSession();
-  const loginRes = await session.login('odisadmin', 'Admin.2026!Odis');
+  const loginRes = await session.login(TEST_CONFIG.admin.username, TEST_CONFIG.admin.password);
   assert.equal(loginRes.status, 200);
 
   // Listeleme
@@ -216,7 +217,7 @@ test('E2E 06: Personel (Staff) API tam CRUD ve statü akışı', async () => {
 
 test('E2E 07: Toplu Personel İçe Aktarma (Staff Import)', async () => {
   const session = new ApiSession();
-  const loginRes = await session.login('odisadmin', 'Admin.2026!Odis');
+  const loginRes = await session.login(TEST_CONFIG.admin.username, TEST_CONFIG.admin.password);
   assert.equal(loginRes.status, 200);
 
   const importRes = await session.fetch('/staff/import.php', {
@@ -234,7 +235,7 @@ test('E2E 07: Toplu Personel İçe Aktarma (Staff Import)', async () => {
 
 test('E2E 08: Okul Eşik Ayarları API (Get, Save, Reset)', async () => {
   const session = new ApiSession();
-  const loginRes = await session.login('odisadmin', 'Admin.2026!Odis');
+  const loginRes = await session.login(TEST_CONFIG.admin.username, TEST_CONFIG.admin.password);
   assert.equal(loginRes.status, 200);
 
   // Mevcut eşikleri oku
@@ -274,7 +275,7 @@ test('E2E 08: Okul Eşik Ayarları API (Get, Save, Reset)', async () => {
 
 test('E2E 09: Düzen Kayıtları ve İptal Onay Akışı (Order Records Cancellation Workflow)', async () => {
   const adminSession = new ApiSession();
-  const loginAdmin = await adminSession.login('odisadmin', 'Admin.2026!Odis');
+  const loginAdmin = await adminSession.login(TEST_CONFIG.admin.username, TEST_CONFIG.admin.password);
   assert.equal(loginAdmin.status, 200);
 
   // Bir öğrenci bul veya oluştur
@@ -320,7 +321,7 @@ test('E2E 09: Düzen Kayıtları ve İptal Onay Akışı (Order Records Cancella
 
   // Öğretmen oturumu ile iptal talebi oluştur
   const teacherSession = new ApiSession();
-  const loginTeacher = await teacherSession.login('odisteacher', 'Teacher.2026!Odis');
+  const loginTeacher = await teacherSession.login(TEST_CONFIG.teacher.username, TEST_CONFIG.teacher.password);
   assert.equal(loginTeacher.status, 200);
 
   const cancelReqRes = await teacherSession.fetch('/records/request-cancel.php', {
@@ -347,7 +348,7 @@ test('E2E 09: Düzen Kayıtları ve İptal Onay Akışı (Order Records Cancella
 
 test('E2E 10: Gözlem Kayıtları API (Observations show, update, cancel)', async () => {
   const session = new ApiSession();
-  const loginRes = await session.login('odisadmin', 'Admin.2026!Odis');
+  const loginRes = await session.login(TEST_CONFIG.admin.username, TEST_CONFIG.admin.password);
   assert.equal(loginRes.status, 200);
 
   const studentsRes = await session.fetch('/students/index.php');
@@ -397,7 +398,7 @@ test('E2E 10: Gözlem Kayıtları API (Observations show, update, cancel)', asyn
 
 test('E2E 11: İdari İşlemler API (Admin Actions update, cancel)', async () => {
   const session = new ApiSession();
-  const loginRes = await session.login('odisadmin', 'Admin.2026!Odis');
+  const loginRes = await session.login(TEST_CONFIG.admin.username, TEST_CONFIG.admin.password);
   assert.equal(loginRes.status, 200);
 
   const studentsRes = await session.fetch('/students/index.php');
@@ -439,7 +440,7 @@ test('E2E 11: İdari İşlemler API (Admin Actions update, cancel)', async () =>
 
 test('E2E 12: KVKK Özel Rehberlik Notu Gizliliği (Admin göremez, Rehberlik görür)', async () => {
   const counselor = new ApiSession();
-  const loginCounselor = await counselor.login('odiscounselor', 'Counselor.2026!Odis');
+  const loginCounselor = await counselor.login(TEST_CONFIG.counselor.username, TEST_CONFIG.counselor.password);
   assert.equal(loginCounselor.status, 200);
 
   const studentsRes = await counselor.fetch('/students/index.php');
@@ -466,7 +467,7 @@ test('E2E 12: KVKK Özel Rehberlik Notu Gizliliği (Admin göremez, Rehberlik g�
 
   // Admin kullanıcısı vaka listesini çeker — vakayı görür ancak privateSessionNotes alamaz
   const admin = new ApiSession();
-  const loginAdmin = await admin.login('odisadmin', 'Admin.2026!Odis');
+  const loginAdmin = await admin.login(TEST_CONFIG.admin.username, TEST_CONFIG.admin.password);
   assert.equal(loginAdmin.status, 200);
 
   const adminList = await admin.fetch('/support-cases/index.php');

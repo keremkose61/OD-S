@@ -11,11 +11,15 @@
 window.ODIS_RUNTIME_STATUS = {
   authBackendReady: true,
   apiClientLoaded: typeof window !== 'undefined' && Boolean(window.ApiClient),
-  dataApiIntegrated: true, // Canlı Apache + PHP 8.3 + MySQL 8.4 E2E testleri başarıyla geçti
-  productionReady: true,
+  dataApiIntegrated: true, // Korumalı domain modülleri REST API mimarisine bağlandı
+  productionReady: false, // Canlı MySQL migrasyonu, öğretmen onayı ve resmi canlıya geçiş adımları tamamlanmadan true yapılamaz
   pendingIndexedDbModules: [], // Tüm domain modülleri REST API mimarisine geçirildi
-  pendingBackendEndpoints: [], // Tüm 19 yeni endpoint canlı doğrulandı
-  pendingLiveDeployment: [],
+  pendingBackendEndpoints: [], // Tüm 19 yeni backend uç noktası tamamlandı ve doğrulandı
+  pendingLiveDeployment: [
+    'Canlı odis veritabanına draft_phase2_schema_extensions.sql uygulanması',
+    'Öğretmen onayı ve PR birleştirme',
+    'Üretim ortamı canlı yayın testi'
+  ],
 };
 
 function renderBackendLockedScreen(sessionResult) {
