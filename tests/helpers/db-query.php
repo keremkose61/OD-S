@@ -18,6 +18,13 @@ try {
         $stmt = $pdo->prepare('SELECT school_id FROM students WHERE id = :id');
         $stmt->execute([':id' => $arg]);
         echo json_encode(['schoolId' => $stmt->fetchColumn()]);
+    } elseif ($action === 'list_tables') {
+        $stmt = $pdo->query('SHOW TABLES');
+        echo json_encode(['tables' => $stmt->fetchAll(PDO::FETCH_COLUMN)]);
+    } elseif ($action === 'table_columns') {
+        $stmt = $pdo->prepare('DESCRIBE `' . str_replace('`', '', $arg) . '`');
+        $stmt->execute();
+        echo json_encode(['columns' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
     } else {
         echo json_encode(['error' => 'Unknown action']);
     }

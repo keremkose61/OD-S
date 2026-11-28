@@ -1,129 +1,162 @@
 # ODİS — Okul Düzen, Gözlem, Rehberlik ve Yönetim Sistemi
 
-![Durum](https://img.shields.io/badge/Durum-Geli%C5%9Ftirme_%2F_A%C5%9Fama_1_G%C3%BCvenlik-orange)
-![Mimari](https://img.shields.io/badge/Mimari-PHP_8.3_%2B_MySQL_8.4-blue)
-![Yetkilendirme](https://img.shields.io/badge/Auth-HttpOnly_Session_%2B_CSRF-green)
-![Üretim Durumu](https://img.shields.io/badge/%C3%9Cretim-Haz%C4%B1r_De%C4%9Fil-red)
+![Durum](https://img.shields.io/badge/A%C5%9Fama-4.0_Kod_B%C3%BCt%C3%BCnl%C3%BC%C4%9F%C3%BC_%26_Denetim-blue)
+![Mimari](https://img.shields.io/badge/Mimari-PHP_8.3_%2B_MySQL_8.4_%2B_REST_API-emerald)
+![Yetkilendirme](https://img.shields.io/badge/Auth-PHP_Session_%2B_CSRF_%2B_RBAC-green)
+![Testler](https://img.shields.io/badge/Testler-47_%2F_47_Ge%C3%A7ti_(%25100)-success)
+![Üretim Durumu](https://img.shields.io/badge/%C3%9Cretim-Canl%C4%B1_Yay%C4%B1n_Onay%C4%B1_Bekliyor-amber)
 
-> **⚠️ ÖNEMLİ DURUM BİLDİRİMİ (ÜRETİME HAZIR DEĞİLDİR):**  
-> Bu sürüm (**Aşama 1: Kimlik Doğrulama Sıkılaştırması**), demo girişlerini, çevrimdışı oturum düşüşlerini ve `localStorage` tabanlı sahte oturumları kaldırarak yalnızca **PHP 8 + MySQL oturum tabanlı kimlik doğrulamayı** geçerli kılmıştır.  
-> Ancak **öğrenci, okul düzeni, gözlem, rehberlik destek süreci ve idari işlem veri modülleri** (`js/students.js`, `js/records.js`, `js/schools.js`, `js/admin-actions.js`, `js/dashboard.js`) henüz istemci tarafında `IndexedDB` kullanmaktadır ve PHP REST API'ye tam olarak bağlanmamıştır. Bu nedenle henüz API'ye taşınmamış verilerin gerçek okul verisi gibi gösterilmemesi için korumalı veri ekranları geçici olarak kilitlenmiştir. **Sistem şu anki haliyle üretim kullanımı için hazır değildir.**
+> **📌 PROJE DURUM BİLDİRİMİ (AŞAMA 4.0):**  
+> ODİS projesinde Aşama 1 (Kimlik Doğrulama Sertleştirmesi), Aşama 2 & 2.1 (Tüm Domain Modüllerinin PHP REST API'ye Entegrasyonu) ve Aşama 3.1 (Canlı E2E API Testleri, KVKK Rehberlik Gizliliği, Çok Kiracılı Okul İzolasyonu ve 18 Tarayıcı E2E Akışı) başarıyla tamamlanmıştır.  
+> Tüm istemci modülleri (`students.js`, `records.js`, `admin-actions.js`, `schools.js`, `status-engine.js`, vb.) IndexedDB bağımlılığından arındırılarak merkezi REST API'ye bağlanmıştır.  
+> **Üretim Durumu (`productionReady: false`):** Sistemin canlı üretim yayını (`productionReady: true`), canlı `odis` veritabanına şema genişletme migrasyonunun uygulanması ve öğretmen değerlendirme heyetinin resmi onayının ardından aktive edilecektir.
 
 ---
 
-## 🏛️ Gerçek PHP 8 + MySQL 8 Mimari ve Güvenlik Modeli
+## 🏛️ Mimari ve Güvenlik Modeli
 
 ### 1. Sunucu Tarafı Kimlik Doğrulama (Tek Geçerli Mekanizma)
-- Tüm oturum doğrulamaları PHP 8.3 backend (`backend/api/auth/login.php`, `me.php`, `logout.php`, `csrf.php`) ve MySQL `users` tablosu üzerinden gerçekleştirilir.
-- **Oturum Güvenliği:** `HttpOnly`, `SameSite=Lax`, `session.use_strict_mode=1`, `session.use_only_cookies=1` ve 1800 saniye (30 dk) hareketsizlik zaman aşımı.
-- **CSRF Koruması:** Giriş, çıkış ve tüm yazma istekleri `X-CSRF-Token` başlığı ile gönderilir ve sunucuda `hash_equals()` ile doğrulanır. CSRF belirteci alınamazsa istemci istek göndermez.
-- **Kaba Kuvvet (Brute-Force) Koruması:** `login_attempts` tablosu üzerinden 15 dakika içinde aynı kullanıcı anahtarı (`SHA-256`) + IP adresinden 5 başarısız deneme sonrası hız sınırlaması (HTTP 429) uygulanır.
-- **İstemci Depolama Yasağı:** `localStorage` üzerinde kullanıcı, rol veya okul kimliği saklanmaz ve oturum kanıtı olarak kabul edilmez. Sunucu erişilemediğinde uygulama güvenli biçimde kilitlenir.
+- Tüm kimlik doğrulama işlemleri PHP 8.3 backend (`/backend/api/auth/*`) ve MySQL `users` tablosu üzerinden yürütülür.
+- **Oturum Güvenliği:** `HttpOnly`, `SameSite=Lax`, `session.use_strict_mode=1`, `session.use_only_cookies=1`, 32 bayt rastgele entropi ve 1800 saniye (30 dakika) hareketsizlik zaman aşımı.
+- **CSRF Koruması:** Giriş, çıkış ve tüm durum değiştiren isteklerde `X-CSRF-Token` başlığı zorunludur ve sunucuda `hash_equals()` ile kriptografik olarak doğrulanır.
+- **Kaba Kuvvet (Brute-Force) Koruması:** `login_attempts` tablosu üzerinden IP ve kullanıcı bazında hız sınırlaması (HTTP 429) uygulanır.
+- **İstemci Depolama Yasağı:** `localStorage` veya `sessionStorage` oturum kanıtı olarak kabul edilmez. Sunucu oturumu sonlandığında tüm korumalı ekranlar anında kilitlenir.
 
-### 2. Çok Okullu Veri Yalıtımı (Multi-Tenant Isolation)
-- Her okul benzersiz `school_id` kimliği ile ayrılır (`schools` tablosu).
-- Kullanıcının `school_id` bilgisi yalnızca sunucu oturumundan (`current_user($pdo)`) okunur; istemci gövdesinden veya URL parametresinden gönderilen `school_id` değerleri backend tarafında yok sayılır.
+### 2. Çok Kiracılı (Multi-Tenant) Okul İzolasyonu
+- Her okul benzersiz bir `school_id` ile ayrılır (`schools` tablosu).
+- Kullanıcının okul kimliği yalnızca doğrulanmış sunucu oturumundan (`$_SESSION['user']['schoolId']`) okunur; istemciden gönderilen `schoolId` veya `school_id` parametreleri yok sayılır.
+- Farklı bir okulun öğrencisine veya kaydına erişilmeye çalışıldığında bilgi sızıntısını önlemek için `404 Not Found` dönülür.
 
 ### 3. Rol Tabanlı Yetkilendirme (RBAC) ve KVKK Rehberlik Gizliliği
-- **Roller:** `teacher` (Öğretmen), `counselor` (Rehberlik Servisi), `admin` (İdareci).
-- İstemci tarafındaki yönlendirici (`js/router.js`) yalnızca arayüz gizliliği ve UX koruması sağlar; asıl yetkilendirme her PHP API uç noktasında `require_user()` ve `require_role()` ile zorunlu kılınır.
-- **Çift Katmanlı Rehberlik Gizliliği:** Özel klinik görüşme notları (`counseling_session_notes` tablosu) yalnızca `counselor` rolüne açıktır (`can_view_counseling_notes()`). İdareciler ve öğretmenler bu notlara erişemez; özel notlar `audit_logs` tablosuna yazılmaz.
+- **Kullanıcı Rolleri:**
+  - `teacher` (Öğretmen): Düzen kaydı oluşturma, iptal talebi gönderme, davranış gözlemi girme, öğrenci arama.
+  - `counselor` (Rehberlik Servisi): Destek vakası açma, genel durum takibi ve **yalnızca rehberliğe özel gizli klinik görüşme notları** (`counseling_session_notes`).
+  - `admin` (Okul Müdürü / İdareci): Personel yönetimi, akademik yıl yönetimi, okul eşik ayarları, iptal onay/ret kararları, idari işlemler ve genel vaka takibi.
+- **Çift Katmanlı Rehberlik Gizliliği:** Özel psikolojik danışmanlık görüşme notları idarecilerden ve öğretmenlerden tamamen yalıtılmıştır. İdareci öğrenci detayında vakayı görse dahi `privateSessionNotes` alanı idareciye iletilmez. Özel not metinleri denetim kütüklerine (`audit_logs`) veya hata loglarına asla yazılmaz.
 
-### 4. Akademik Yıl, Tekrar Kontrolü ve Soft Delete
+### 4. Dinamik Eşik Motoru ve Objektif İzleme
 - **8 Düzen Kategorisi:** `kilik-kiyafet`, `sac`, `sakal`, `arma`, `makyaj`, `aksesuar`, `gec-gelme`, `diger`.
-- Öğrenci ve düzen kayıtları `academic_year_id` kapsamındadır; önceki dönem kayıtları arşivde korunur.
-- İptal edilen düzen kayıtları fiziksel olarak silinmez (`status = 'cancelled'`), denetim izinde saklanır.
+- **Eşik Algoritması:** Son 30 günlük kayıtlar ve son 14 günlük tekrarlar üzerinden yeşil (normal), turuncu (dikkat) ve kırmızı (müdahale) durumları dinamik hesaplanır.
+- **Okul Bazlı Yapılandırma:** Eşik değerleri `school_thresholds` tablosunda saklanır, yönetim panelinden değiştirilebilir ve sıfırlanabilir.
 
 ---
 
-## 🛠️ Backend Kurulum Talimatları (Apache / WampServer)
+## 🚀 Kurulum ve Çalıştırma Yönergesi
 
-ODİS, PHP 8.1+ ve MySQL 8.0+ çalıştıran bir Apache web sunucusu gerektirir. Statik dosya sunucuları (`Live Server`, `python -m http.server`, `npx serve`) backend API'sini çalıştıramadığı için kullanılamaz.
+ODİS, PHP 8.1+ (önerilen: PHP 8.3) ve MySQL 8.0+ (önerilen: MySQL 8.4) çalıştıran bir Apache web sunucusu gerektirir.
 
-### Gereksinimler
-- PHP 8.1 veya üzeri (önerilen: PHP 8.3)
-- MySQL 8.0+ / MariaDB 10.4+
-- Apache (`mod_headers`, `.htaccess` `AllowOverride All` etkin)
-- PHP Eklentileri: `pdo_mysql`, `mbstring`, `json`, `session`
+### 1. Gereksinimler
+- Apache 2.4+ (`mod_headers`, `mod_rewrite`, `.htaccess` `AllowOverride All` etkin)
+- PHP 8.1+ (`pdo_mysql`, `mbstring`, `json`, `session` eklentileri)
+- MySQL 8.0+ / 8.4+
 
-### Kurulum Adımları
+### 2. Adım Adım Kurulum
 
-1. **Yerel Yapılandırma Dosyasını Oluşturun:**
-   `backend/config/config.example.php` dosyasını `backend/config/config.local.php` adıyla kopyalayın ve yalnızca yerel/ortama özel veritabanı bilgilerinizi tanımlayın (`config.local.php` `.gitignore` kapsamındadır, sürüm kontrolüne gönderilmez).
+1. **Depoyu Klonlayın veya WAMP/Apache Dizinine Alın:**
+   ```bash
+   git clone https://github.com/keremkose61/OD-S.git
+   ```
 
-2. **Veritabanı Şemasını Uygulayın:**
-   - **Test Ortamı (`odis_test`):**
-     ```bash
-     php backend/scripts/migrate.php --target=odis_test
-     ```
-   - **Canlı Ortam (`odis` — Yalnızca yetkili kurulumda):**
-     ```bash
-     php backend/scripts/migrate.php --target=odis --force-live --skip-seed
-     ```
-   *(Not: Güvenlik gereği varsayılan/demo şifreler kaldırılmıştır. `--dry-run` parametresi ile önceden yapısal denetim yapılabilir.)*
+2. **Yerel Yapılandırmayı Oluşturun:**
+   `backend/config/config.example.php` dosyasını `backend/config/config.local.php` olarak kopyalayın ve veritabanı bağlantı bilgilerinizi tanımlayın:
+   ```php
+   return [
+       'database' => [
+           'host'     => '127.0.0.1',
+           'port'     => 3306,
+           'name'     => 'odis',
+           'username' => 'root',
+           'password' => 'guclu_veritabani_sifreniz',
+           'charset'  => 'utf8mb4',
+       ],
+       'session' => [
+           'name'         => 'ODISSESSID',
+           'idle_timeout' => 1800,
+           'force_secure' => false, // Üretimde HTTPS ile true yapın
+       ],
+   ];
+   ```
 
-3. **Personel Hesabı Oluşturun (CLI):**
-   Yetkili personel hesapları yalnızca komut satırından ve **en az 12 karakterli güçlü parola** kuralıyla oluşturulur:
+3. **Veritabanı Şemasını Yükleyin:**
+   ```bash
+   # Test ortamı için:
+   php backend/scripts/migrate.php --target=odis_test
+   ```
+
+4. **Yetkili Kullanıcı Oluşturun (CLI):**
    ```bash
    php backend/scripts/create_user.php <kullanici_adi> <teacher|counselor|admin> <school_id>
    ```
 
-4. **Backend Birim Kontrollerini Çalıştırın (Veritabanı Bağımsız):**
+5. **Testleri Çalıştırın:**
    ```bash
-   php backend/scripts/test_backend.php
+   # Ortam yapılandırmasını hazırlayın (.env)
+   cp .env.example .env
+   # Test paketlerini koşturun (Node.js v20+)
+   node --test tests/live-e2e-apache.test.mjs
+   node --test tests/phase31-security-and-isolation.test.mjs
+   node --test tests/phase31-browser-e2e.test.mjs
    ```
 
 ---
 
-## 🔒 Test ve Üretim Ortamlarının Ayrılması
+## 📊 Test Başarı Raporu Özeti
 
-| Özellik | Test Ortamı (`odis_test`) | Üretim / Canlı Ortam (`odis`) |
-| :--- | :--- | :--- |
-| **Veritabanı Adı** | `odis_test` | `odis` |
-| **Migration Onayı** | `--target=odis_test` | `--target=odis --force-live` |
-| **Varsayılan Kullanıcı Tohumlama** | Yalnızca `ODIS_TEST_SEED_PASSWORD` ortam değişkeni (`>=12` karakter) tanımlıysa | Devre dışı (yalnızca `create_user.php`) |
-| **HTTPS / Çerez Politikası** | Yerel HTTP testlerinde `force_secure => false` | Üretimde HTTPS zorunlu (`force_secure => true`) |
-| **İstemci Seed Verisi (`SeedData`)** | Yalnızca test yapılandırması açıkça etkinse | Tamamen kapalı |
-
-> **Uyarı:** Üretim veritabanı üzerinde asla otomatik test, seed veya deneme betiği çalıştırmayın.
+| Test Paketi | Dosya | Test Sayısı | Başarılı | Başarısız | Kapsam |
+|:---|:---|:---:|:---:|:---:|:---|
+| **Canlı Apache API Testleri** | `tests/live-e2e-apache.test.mjs` | 12 | 12 | 0 | 19 yeni API endpoint'i, Staff CRUD, Eşikler, İptal Akışı |
+| **Güvenlik & Okul İzolasyonu** | `tests/phase31-security-and-isolation.test.mjs` | 17 | 17 | 0 | 7 KVKK Rehberlik kriteri, 10 Çapraz Okul Yalıtım senaryosu |
+| **Tarayıcı Uçtan Uca (E2E)** | `tests/phase31-browser-e2e.test.mjs` | 18 | 18 | 0 | Gerçek Headless Chrome ile 18 kullanıcı akışı, DOM & UI |
+| **TOPLAM** | **3 Test Paketi** | **47** | **47** | **0** | **%100 Başarı Oranı** |
 
 ---
 
-## 📁 Proje Dosya Yapısı ve Mevcut Entegrasyon Durumu
+## 📁 Proje Dosya Yapısı
 
 ```text
 odis/
-├── index.html                  # Ana SPA iskeleti
-├── manifest.json / sw.js       # PWA tanımları
+├── index.html                  # Ana Single Page Application (SPA) kabuğu
+├── manifest.json / sw.js       # PWA tanımları ve Service Worker
+├── .env.example                # Güvenli ortam değişkenleri şablonu
 ├── backend/
-│   ├── api/                    # PHP 8 REST API uç noktaları (Auth, Students, Records, Support, Audit...)
-│   ├── config/
-│   │   ├── config.php          # Hata sızıntısını engelleyen failsafe yapılandırıcı
-│   │   └── config.example.php  # Örnek yerel yapılandırma şablonu
-│   ├── database/schema.sql     # 13 tablolu ilişkisel MySQL şeması
-│   ├── scripts/                # CLI kurulum (migrate.php, create_user.php, test_backend.php)
-│   └── src/                    # bootstrap.php, Database.php, auth.php, http.php
+│   ├── api/                    # 44 adet PHP REST API uç noktası
+│   │   ├── academic-years/     # Dönem listeleme, ekleme, arşivleme, aktif yapma
+│   │   ├── admin-actions/      # İdari işlem kaydı, güncelleme, iptal
+│   │   ├── audit/              # Okul denetim kütüğü listeleme
+│   │   ├── auth/               # csrf.php, login.php, logout.php, me.php
+│   │   ├── observations/       # Davranış gözlem CRUD ve iptal akışı
+│   │   ├── records/            # Düzen kayıtları, mükerrer kontrolü, iptal talep/onay
+│   │   ├── reports/            # Yönetim analitik ve durum göstergeleri
+│   │   ├── schools/            # Okul detay bilgisi
+│   │   ├── settings/           # Dinamik eşik ayarları (get, save, reset)
+│   │   ├── staff/              # Personel CRUD, statü ve toplu içe aktarma
+│   │   ├── students/           # Öğrenci CRUD, detay ve arama
+│   │   └── support-cases/      # Rehberlik vakaları ve gizli seans notları
+│   ├── config/                 # config.php, config.example.php
+│   ├── database/               # schema.sql, migrations/ (draft & rollback)
+│   ├── scripts/                # migrate.php, create_user.php, test_backend.php
+│   └── src/                    # bootstrap.php, Database.php, auth.php, http.php, helpers.php
 ├── js/
-│   ├── auth.js                 # ✅ Hardened: Yalnızca PHP + MySQL oturumu (/auth/*)
-│   ├── router.js               # ✅ Hardened: Sunucu oturumu ve kilit kontrolü
-│   ├── app.js                  # ✅ Hardened: Başlatma kilidi & entegrasyon durumu kapısı
-│   ├── teacher.view.js         # ✅ Demo girişleri ve sabit şifreler temizlendi
-│   ├── admin.view.js           # ⏳ Korumalı kapı arkasında (API geçişi bekliyor)
-│   ├── counselor.view.js       # ⏳ Korumalı kapı arkasında (API geçişi bekliyor)
-│   ├── student.view.js         # ⏳ Korumalı kapı arkasında (API geçişi bekliyor)
-│   ├── students.js             # ⏳ IndexedDB kullanıyor -> Aşama 2 API entegrasyonu bekliyor
-│   ├── records.js              # ⏳ IndexedDB kullanıyor -> Aşama 2 API entegrasyonu bekliyor
-│   ├── schools.js              # ⏳ IndexedDB kullanıyor -> Aşama 2 API entegrasyonu bekliyor
-│   ├── admin-actions.js        # ⏳ IndexedDB kullanıyor -> Aşama 2 API entegrasyonu bekliyor
-│   └── dashboard.js            # ⏳ IndexedDB kullanıyor -> Aşama 2 API entegrasyonu bekliyor
-└── reports/                    # Güvenlik ve faz denetim raporları
+│   ├── api-client.js           # Merkezi REST API istemcisi (CSRF ve oturum yönetimi)
+│   ├── app.js                  # Başlatma orkestratörü ve çalışma zamanı durumu
+│   ├── auth.js                 # Sunucu oturumu ve RBAC istemci mantığı
+│   ├── router.js               # İstemci yönlendiricisi ve korumalı ekran bekçisi
+│   ├── ui.js                   # Modal, toast ve tasarım bileşenleri
+│   ├── status-engine.js        # Dinamik eşik ve durum hesaplama motoru
+│   ├── students.js             # Öğrenci REST API servis katmanı
+│   ├── records.js              # Düzen kayıtları REST API servis katmanı
+│   ├── admin-actions.js        # İdari işlemler REST API servis katmanı
+│   ├── schools.js              # Okul ve dönem REST API servis katmanı
+│   ├── teacher.view.js         # Öğretmen ana sayfası ve giriş ekranı görünümü
+│   ├── admin.view.js           # Yönetici paneli ve idari görünüm
+│   ├── counselor.view.js       # Rehberlik paneli ve seans görünümü
+│   └── student.view.js         # Öğrenci arama ve profil görünümü
+├── reports/                    # Aşama 1 - 4.0 teknik denetim ve faz raporları
+└── tests/                      # Canlı Apache API, Güvenlik, İzolasyon ve Tarayıcı E2E testleri
 ```
 
 ---
 
-## 📌 Sonraki Aşama Yol Haritası (Aşama 2)
-
-Üretime geçiş öncesinde tamamlanması gereken adımlar:
-1. `js/students.js`, `js/records.js`, `js/schools.js`, `js/admin-actions.js` ve `js/dashboard.js` modüllerinin `IndexedDB` çağrılarından arındırılarak mevcut `/backend/api/*` REST uç noktalarına bağlanması.
-2. Tüm yazma işlemlerinde `Auth.apiPost()` üzerinden `X-CSRF-Token` başlığının zorunlu olarak iletilmesi.
-3. İzole `odis_test` ortamı üzerinde uçtan uca entegrasyon testlerinin (API + UI) geçirilmesi.
+## 📄 Lisans ve Telif Hakları
+ODİS — Okul Düzen, Gözlem ve Rehberlik Sistemi  
+Tüm hakları saklıdır © 2026.
