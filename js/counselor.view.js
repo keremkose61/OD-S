@@ -9,17 +9,16 @@
  * SCREEN 8 — COUNSELOR DASHBOARD (Rehberlik Portalı)
  */
 async function renderCounselorDashboard() {
+  if (typeof window !== 'undefined' && window.Router && !window.Router.enforceViewAccess(window.Router.ROUTES.COUNSELOR_DASHBOARD, ['counselor', 'admin'])) {
+    return;
+  }
+
   const app = document.getElementById('app');
   const screen = document.createElement('div');
   screen.className = 'screen active';
   screen.id = 'screen-counselor-dashboard';
 
   const user = Auth.getCurrentUser();
-  if (!user || (user.role !== 'counselor' && user.role !== 'admin')) {
-    UI.showToast('Yetkisiz erişim engellendi: Rehberlik paneline yalnızca yetkili personel erişebilir.', 'error');
-    Router.navigate(Router.ROUTES.TEACHER_HOME);
-    return;
-  }
   const activeSchoolId = Auth.getCurrentSchoolId();
   const activeSchool = (window.Schools && window.Schools.DEFAULT_SCHOOLS)
     ? (window.Schools.DEFAULT_SCHOOLS.find(s => s.id === activeSchoolId) || window.Schools.DEFAULT_SCHOOLS[0])
@@ -230,8 +229,8 @@ async function renderCounselorDashboard() {
   app.appendChild(screen);
 
   document.querySelectorAll('[data-action="logout"]').forEach(el => {
-    el.addEventListener('click', () => {
-      Auth.logout();
+    el.addEventListener('click', async () => {
+      await Auth.logout();
       Router.navigate(Router.ROUTES.LOGIN);
       UI.showToast('Çıkış yapıldı.', 'info');
     });

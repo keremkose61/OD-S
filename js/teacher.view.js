@@ -78,25 +78,12 @@ function renderLoginScreen() {
             <p>Okul Düzen, Gözlem & Rehberlik Sistemi • Yetkili Girişi</p>
           </div>
 
-          <!-- Role Switcher -->
-          <div class="role-tabs" id="login-role-tabs">
-            <button type="button" class="role-tab-btn active" data-role="teacher">
-              ${UI.Icons.user} Öğretmen
-            </button>
-            <button type="button" class="role-tab-btn" data-role="counselor">
-              ${UI.Icons.lifeBuoy} Rehberlik
-            </button>
-            <button type="button" class="role-tab-btn" data-role="admin">
-              ${UI.Icons.shield} İdare
-            </button>
-          </div>
-
           <form id="login-form" autocomplete="off" novalidate>
             <div class="form-group">
               <label class="form-label" for="login-username">Kullanıcı Adı</label>
               <div class="input-group">
                 <span class="input-icon">${UI.Icons.user}</span>
-                <input type="text" id="login-username" class="form-input" placeholder="Kullanıcı adınızı girin" value="ogretmen" autocomplete="username" required>
+                <input type="text" id="login-username" class="form-input" placeholder="Kullanıcı adınızı girin" value="" autocomplete="username" required>
               </div>
             </div>
 
@@ -104,7 +91,7 @@ function renderLoginScreen() {
               <label class="form-label" for="login-password">Şifre</label>
               <div class="input-group">
                 <span class="input-icon">${UI.Icons.shield}</span>
-                <input type="password" id="login-password" class="form-input" placeholder="Şifrenizi girin" value="odis123" autocomplete="current-password" required>
+                <input type="password" id="login-password" class="form-input" placeholder="Şifrenizi girin" value="" autocomplete="current-password" required>
                 <button type="button" class="input-action password-toggle" id="toggle-password" aria-label="Şifreyi göster/gizle">
                   ${UI.Icons.eye}
                 </button>
@@ -118,30 +105,9 @@ function renderLoginScreen() {
             </button>
           </form>
 
-          <!-- Quick 1-Click Demo Fillers -->
-          <div class="demo-quick-section">
-            <div class="demo-quick-title">Hızlı Demo Rol & Okul Seçimleri</div>
-            <div class="demo-chips">
-              <button type="button" class="demo-chip" id="demo-teacher-1" title="Kaşif Kalkavan AL - Öğretmen">
-                👨‍🏫 Ayşe Kaya (KKAL - Öğretmen)
-              </button>
-              <button type="button" class="demo-chip" id="demo-counselor" title="Kaşif Kalkavan AL - Rehberlik">
-                🧠 Selin Danışman (KKAL - Rehberlik)
-              </button>
-              <button type="button" class="demo-chip" id="demo-admin" title="Kaşif Kalkavan AL - İdare">
-                🏢 Ali Vural (KKAL - İdare)
-              </button>
-              <button type="button" class="demo-chip" id="demo-afl-admin" title="Atatürk Fen Lisesi - Müdür">
-                🔬 Zeynep Çelik (AFL - Fen Lisesi)
-              </button>
-              <button type="button" class="demo-chip" id="demo-afl-teacher" title="Atatürk Fen Lisesi - Öğretmen">
-                🧪 Barış Koç (AFL - Öğretmen)
-              </button>
-            </div>
-            <div style="margin-top:var(--space-md);padding:var(--space-sm) var(--space-md);background:var(--bg-tertiary);border-radius:var(--radius-md);font-size:11px;color:var(--text-secondary);display:flex;align-items:center;gap:var(--space-xs);border:1px dashed var(--border-color);line-height:1.4">
-              <span>💾</span>
-              <span><strong>Yerel Çevrimdışı Depolama (IndexedDB):</strong> Veriler bu cihaza ve tarayıcıya özel olarak yerel saklanır. Farklı bir cihazdan giriş yapıldığında yerel veriler otomatik ortaklaşmaz; cihazlar arası veri aktarımı XLSX / Excel İçe/Dışa Aktarım aracıyla yürütülür.</span>
-            </div>
+          <div style="margin-top:var(--space-lg);padding:var(--space-sm) var(--space-md);background:var(--bg-tertiary);border-radius:var(--radius-md);font-size:12px;color:var(--text-secondary);display:flex;align-items:flex-start;gap:var(--space-xs);border:1px solid var(--border-color);line-height:1.5">
+            <span>🔐</span>
+            <span><strong>Sunucu Tabanlı Kimlik Doğrulama:</strong> Giriş işlemleri yalnızca PHP 8 + MySQL sunucusu üzerinden doğrulanır. Çevrimdışı ve demo hesap girişi güvenlik nedeniyle devre dışıdır.</span>
           </div>
         </div>
       </div>
@@ -158,54 +124,6 @@ function renderLoginScreen() {
   const usernameInput = document.getElementById('login-username');
   const errorDiv = document.getElementById('login-error');
 
-  // Role buttons
-  document.querySelectorAll('#login-role-tabs .role-tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('#login-role-tabs .role-tab-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      const role = btn.dataset.role;
-      if (role === 'teacher') {
-        usernameInput.value = 'ogretmen';
-      } else if (role === 'counselor') {
-        usernameInput.value = 'rehberlik';
-      } else {
-        usernameInput.value = 'mudur';
-      }
-      passwordInput.value = 'odis123';
-    });
-  });
-
-  // Demo chips
-  document.getElementById('demo-teacher-1')?.addEventListener('click', () => {
-    usernameInput.value = 'ogretmen';
-    passwordInput.value = 'odis123';
-    form.dispatchEvent(new Event('submit'));
-  });
-
-  document.getElementById('demo-counselor')?.addEventListener('click', () => {
-    usernameInput.value = 'rehberlik';
-    passwordInput.value = 'odis123';
-    form.dispatchEvent(new Event('submit'));
-  });
-
-  document.getElementById('demo-admin')?.addEventListener('click', () => {
-    usernameInput.value = 'mudur';
-    passwordInput.value = 'odis123';
-    form.dispatchEvent(new Event('submit'));
-  });
-
-  document.getElementById('demo-afl-admin')?.addEventListener('click', () => {
-    usernameInput.value = 'afl_mudur';
-    passwordInput.value = 'odis123';
-    form.dispatchEvent(new Event('submit'));
-  });
-
-  document.getElementById('demo-afl-teacher')?.addEventListener('click', () => {
-    usernameInput.value = 'afl_ogretmen';
-    passwordInput.value = 'odis123';
-    form.dispatchEvent(new Event('submit'));
-  });
-
   // Password toggle
   toggleBtn.addEventListener('click', () => {
     const isPassword = passwordInput.type === 'password';
@@ -218,6 +136,9 @@ function renderLoginScreen() {
     e.preventDefault();
     const username = usernameInput.value.trim();
     const password = passwordInput.value;
+
+    errorDiv.classList.remove('visible');
+    errorDiv.textContent = '';
 
     if (!username || !password) {
       errorDiv.textContent = 'Lütfen kullanıcı adı ve şifre girin.';
@@ -232,24 +153,21 @@ function renderLoginScreen() {
     }
 
     try {
-      const user = await Auth.login(username, password);
-      if (user && !user.error && user.role) {
-        UI.showToast(`Hoş geldiniz, ${user.displayName}!`, 'success');
-        if (user.role === 'admin') {
-          Router.navigate(Router.ROUTES.ADMIN_DASHBOARD);
-        } else if (user.role === 'counselor') {
-          Router.navigate(Router.ROUTES.COUNSELOR_DASHBOARD);
-        } else {
-          Router.navigate(Router.ROUTES.TEACHER_HOME);
-        }
+      const result = await Auth.login(username, password);
+      if (result && !result.error && result.role) {
+        UI.showToast(`Hoş geldiniz, ${result.displayName}!`, 'success');
+        Router.navigate(Router.getDefaultRouteForUser(result));
+      } else if (result && (result.isNetworkError || result.isServerError)) {
+        errorDiv.textContent = result.error;
+        errorDiv.classList.add('visible');
       } else {
-        errorDiv.textContent = (user && user.error) ? user.error : 'Kullanıcı adı veya şifre hatalı.';
+        errorDiv.textContent = (result && result.error) ? result.error : 'Kullanıcı adı veya şifre hatalı.';
         errorDiv.classList.add('visible');
         passwordInput.value = '';
         passwordInput.focus();
       }
     } catch (err) {
-      errorDiv.textContent = 'Giriş işlemi sırasında bir hata oluştu.';
+      errorDiv.textContent = 'Giriş işlemi sırasında bir bağlantı hatası oluştu.';
       errorDiv.classList.add('visible');
     } finally {
       if (submitBtn) {
@@ -408,8 +326,8 @@ function setupTeacherLayoutEvents() {
   });
 
   document.querySelectorAll('[data-action="logout"]').forEach(el => {
-    el.addEventListener('click', () => {
-      Auth.logout();
+    el.addEventListener('click', async () => {
+      await Auth.logout();
       Router.navigate(Router.ROUTES.LOGIN);
       UI.showToast('Çıkış yapıldı.', 'info');
     });
@@ -422,6 +340,9 @@ function setupTeacherLayoutEvents() {
    ============================================================ */
 
 async function renderTeacherHome() {
+  if (typeof window !== 'undefined' && window.Router && !window.Router.enforceViewAccess(window.Router.ROUTES.TEACHER_HOME)) {
+    return;
+  }
   const app = document.getElementById('app');
   const screen = document.createElement('div');
   screen.className = 'screen active';
@@ -786,6 +707,9 @@ async function performSearch(query, containerId) {
    ============================================================ */
 
 async function renderQrScanner() {
+  if (typeof window !== 'undefined' && window.Router && !window.Router.enforceViewAccess(window.Router.ROUTES.QR_SCANNER)) {
+    return;
+  }
   const app = document.getElementById('app');
   const screen = document.createElement('div');
   screen.className = 'screen active';
@@ -917,6 +841,9 @@ window.simulateQrScan = async function(value) {
    ============================================================ */
 
 async function renderNewRecord(studentId) {
+  if (typeof window !== 'undefined' && window.Router && !window.Router.enforceViewAccess(window.Router.ROUTES.NEW_RECORD)) {
+    return;
+  }
   const app = document.getElementById('app');
   const screen = document.createElement('div');
   screen.className = 'screen active';
@@ -1128,6 +1055,9 @@ async function renderNewRecord(studentId) {
    ============================================================ */
 
 async function renderNewObservation(preselectedStudentId) {
+  if (typeof window !== 'undefined' && window.Router && !window.Router.enforceViewAccess(window.Router.ROUTES.NEW_OBSERVATION)) {
+    return;
+  }
   const app = document.getElementById('app');
   const screen = document.createElement('div');
   screen.className = 'screen active';

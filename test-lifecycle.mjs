@@ -173,7 +173,7 @@ async function runTest() {
 
   // Seed baseline data
   await global.SeedData.seed();
-  global.Auth.login('mudur', 'odis123');
+  await global.Auth.login('mudur', process.env.ODIS_TEST_PASSWORD || '');
 
   const schoolId = 'school_kasif';
   await global.Schools.setActiveSchool(schoolId);

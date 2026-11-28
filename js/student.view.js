@@ -9,6 +9,9 @@
    ============================================================ */
 
 async function renderStudentSearch() {
+  if (typeof window !== 'undefined' && window.Router && !window.Router.enforceViewAccess(window.Router.ROUTES.STUDENT_SEARCH)) {
+    return;
+  }
   const app = document.getElementById('app');
   const screen = document.createElement('div');
   screen.className = 'screen active';
@@ -120,6 +123,9 @@ async function loadStudentSearchResults() {
    ============================================================ */
 
 async function renderStudentCard(studentId, selectedYearId = null) {
+  if (typeof window !== 'undefined' && window.Router && !window.Router.enforceViewAccess(window.Router.ROUTES.STUDENT_CARD)) {
+    return;
+  }
   const app = document.getElementById('app');
   const screen = document.createElement('div');
   screen.className = 'screen active';
@@ -426,6 +432,9 @@ async function renderStudentCard(studentId, selectedYearId = null) {
    ============================================================ */
 
 async function renderStudentDetail(studentId, selectedYearId = null) {
+  if (typeof window !== 'undefined' && window.Router && !window.Router.enforceViewAccess(window.Router.ROUTES.STUDENT_DETAIL)) {
+    return;
+  }
   const app = document.getElementById('app');
   const screen = document.createElement('div');
   screen.className = 'screen active';

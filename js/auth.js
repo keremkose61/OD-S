@@ -1,97 +1,114 @@
 /* ========================================
-   ODİS v4 — Authentication & RBAC Module
-   Hybrid Architecture:
-   1. Production / Online: PHP 8 + MySQL backend API with HttpOnly session cookies & CSRF
-   2. Offline / PWA Fallback: Local session preservation & demo user simulation for tests
+   ODİS — Authentication & RBAC Module (Hardened)
+   Single source of truth: PHP 8 + MySQL session-based authentication.
+   Offline fallback, DEMO_USERS, and localStorage session caching
+   have been permanently removed for security.
    ======================================== */
 
-const AUTH_KEY = 'odis_auth';
+const LEGACY_AUTH_STORAGE_KEY = 'odis_auth';
+const LEGACY_SCHOOL_STORAGE_KEY = 'odis_active_school_id';
 const BACKEND_BASE = './backend/api';
-
-const isNodeEnv = typeof process !== 'undefined' && process.versions != null && process.versions.node != null;
-
-// Demo accounts for offline resilience and local automated test environments
-const DEMO_USERS = [
-  {
-    id: 1,
-    username: 'ogretmen',
-    password: 'odis123',
-    role: 'teacher',
-    schoolId: 'school_kasif',
-    displayName: 'Ayşe Kaya (Öğretmen)',
-  },
-  {
-    id: 2,
-    username: 'rehberlik',
-    password: 'odis123',
-    role: 'counselor',
-    schoolId: 'school_kasif',
-    displayName: 'Selin Danışman (Rehberlik)',
-  },
-  {
-    id: 3,
-    username: 'mudur',
-    password: 'odis123',
-    role: 'admin',
-    schoolId: 'school_kasif',
-    displayName: 'Müdür Yrd. Ali Vural',
-  },
-  {
-    id: 4,
-    username: 'afl_mudur',
-    password: 'odis123',
-    role: 'admin',
-    schoolId: 'school_ataturk',
-    displayName: 'Zeynep Çelik (Müdür - AFL)',
-  },
-  {
-    id: 5,
-    username: 'afl_ogretmen',
-    password: 'odis123',
-    role: 'teacher',
-    schoolId: 'school_ataturk',
-    displayName: 'Barış Koç (Öğretmen - AFL)',
-  },
-  {
-    id: 6,
-    username: 'afl_rehberlik',
-    password: 'odis123',
-    role: 'counselor',
-    schoolId: 'school_ataturk',
-    displayName: 'Derya Demir (Rehberlik - AFL)',
-  },
-];
 
 let _currentUser = null;
 let _csrfToken = null;
+let _sessionState = 'unauthenticated'; // 'authenticated' | 'unauthenticated' | 'network_error' | 'server_error'
+let _backendAvailable = false;
+let _lastAuthError = null;
 
-// Initialize session from localStorage cache if available
-try {
-  const cached = localStorage.getItem(AUTH_KEY);
-  if (cached) {
-    _currentUser = JSON.parse(cached);
+/**
+ * Purge any legacy or injected client-side auth/school storage keys.
+ * Client storage is NEVER trusted as proof of authentication or school scope.
+ */
+function clearLegacyClientStorage() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(LEGACY_AUTH_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_SCHOOL_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts
   }
-} catch {
+}
+
+// Immediately purge any stale/injected client-side session artifacts on load
+clearLegacyClientStorage();
+
+/**
+ * Validate shape of a user object returned by the PHP backend.
+ */
+function isValidServerUser(user) {
+  return Boolean(
+    user &&
+    typeof user === 'object' &&
+    user.id !== undefined &&
+    user.id !== null &&
+    typeof user.username === 'string' &&
+    user.username.length > 0 &&
+    typeof user.role === 'string' &&
+    ['teacher', 'counselor', 'admin'].includes(user.role) &&
+    typeof user.schoolId === 'string' &&
+    user.schoolId.length > 0
+  );
+}
+
+/**
+ * Reset in-memory session state and clean legacy storage.
+ */
+function resetClientSession(state = 'unauthenticated') {
   _currentUser = null;
+  _csrfToken = null;
+  _sessionState = state;
+  clearLegacyClientStorage();
+}
+
+/**
+ * Fetch a fresh CSRF token from PHP backend, returning status metadata.
+ */
+async function fetchCsrfTokenDetailed() {
+  if (typeof fetch !== 'function') {
+    return { token: null, isNetworkError: true, error: 'İstek motoru (fetch) bu ortamda kullanılamıyor.' };
+  }
+
+  try {
+    const res = await fetch(`${BACKEND_BASE}/auth/csrf.php`, {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+
+    if (!res.ok) {
+      let msg = 'Güvenlik belirteci (CSRF) sunucudan alınamadı.';
+      try {
+        const errData = await res.json();
+        if (errData && errData.error) msg = errData.error;
+      } catch {}
+      return { token: null, isNetworkError: false, isServerError: res.status >= 500, status: res.status, error: msg };
+    }
+
+    const data = await res.json();
+    if (!data || typeof data.csrfToken !== 'string' || data.csrfToken.length === 0) {
+      return { token: null, isNetworkError: false, isServerError: true, error: 'Geçersiz güvenlik belirteci yanıtı.' };
+    }
+
+    _csrfToken = data.csrfToken;
+    _backendAvailable = true;
+    return { token: _csrfToken, isNetworkError: false, error: null };
+  } catch {
+    _backendAvailable = false;
+    return {
+      token: null,
+      isNetworkError: true,
+      error: 'Kimlik doğrulama sunucusuna ulaşılamıyor. Ağ bağlantınızı kontrol edin.',
+    };
+  }
 }
 
 /**
  * Fetch and cache CSRF token from PHP backend.
  */
 async function fetchCsrfToken() {
-  if (isNodeEnv) return 'mock_node_csrf_token';
-  try {
-    const res = await fetch(`${BACKEND_BASE}/auth/csrf.php`, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    _csrfToken = data.csrfToken || null;
-    return _csrfToken;
-  } catch {
-    return null;
-  }
+  const result = await fetchCsrfTokenDetailed();
+  return result.token;
 }
 
 async function getCsrfToken() {
@@ -100,160 +117,239 @@ async function getCsrfToken() {
 }
 
 /**
- * Perform JSON POST to PHP backend API with CSRF token.
+ * Perform JSON POST to PHP backend API with mandatory CSRF token.
  */
 async function apiPost(endpoint, body) {
   const csrfToken = await getCsrfToken();
-  const headers = { 'Content-Type': 'application/json' };
-  if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  if (!csrfToken) {
+    throw new Error('CSRF_TOKEN_MISSING');
+  }
 
   return fetch(`${BACKEND_BASE}/${endpoint}`, {
     method: 'POST',
     credentials: 'same-origin',
-    headers,
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken,
+    },
     body: JSON.stringify(body),
   });
 }
 
 /**
- * Internal helper for offline/demo login.
- */
-function loginLocalDemo(username, password) {
-  const user = DEMO_USERS.find(
-    u => u.username.toLowerCase() === username.toLowerCase() && u.password === password
-  );
-  if (user) {
-    const session = {
-      id: user.id,
-      username: user.username,
-      role: user.role,
-      schoolId: user.schoolId || 'school_kasif',
-      displayName: user.displayName,
-      loggedInAt: new Date().toISOString(),
-    };
-    _currentUser = session;
-    try {
-      localStorage.setItem(AUTH_KEY, JSON.stringify(session));
-    } catch {}
-
-    if (typeof window !== 'undefined' && window.Schools) {
-      window.Schools.setActiveSchool(session.schoolId);
-    }
-    return session;
-  }
-  return null;
-}
-
-/**
- * Login user via PHP backend API, with offline/demo fallback.
- * Works seamlessly in both browser and Node.js test environments.
+ * Login user strictly via PHP backend API.
+ * Never falls back to demo users, offline mode, or client storage.
  *
  * @param {string} username
  * @param {string} password
- * @returns {Promise<object>|object}
+ * @returns {Promise<object>}
  */
-function login(username, password) {
-  // In Node.js testing environment, execute synchronously with demo data
-  if (isNodeEnv) {
-    const session = loginLocalDemo(username, password);
-    if (!session) return { error: 'Kullanıcı adı veya şifre hatalı.' };
-    return session;
+async function login(username, password) {
+  clearLegacyClientStorage();
+
+  const cleanUsername = typeof username === 'string' ? username.trim() : '';
+  const cleanPassword = typeof password === 'string' ? password : '';
+
+  if (!cleanUsername || !cleanPassword) {
+    return { error: 'Lütfen kullanıcı adı ve şifre girin.' };
   }
 
-  // In browser, attempt server-side PHP authentication first
-  return (async () => {
+  // Always verify CSRF token availability before sending login credentials
+  const csrfResult = await fetchCsrfTokenDetailed();
+  if (!csrfResult.token) {
+    if (csrfResult.isNetworkError) {
+      _sessionState = 'network_error';
+      _backendAvailable = false;
+    } else if (csrfResult.isServerError) {
+      _sessionState = 'server_error';
+      _backendAvailable = false;
+    }
+    return {
+      error: csrfResult.error || 'Güvenlik belirteci (CSRF) alınamadığı için giriş isteği gönderilmedi.',
+      isCsrfError: true,
+      isNetworkError: Boolean(csrfResult.isNetworkError),
+      isServerError: Boolean(csrfResult.isServerError),
+    };
+  }
+
+  try {
+    const res = await fetch(`${BACKEND_BASE}/auth/login.php`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfResult.token,
+      },
+      body: JSON.stringify({ username: cleanUsername, password: cleanPassword }),
+    });
+
+    let data = null;
     try {
-      const res = await apiPost('auth/login.php', { username, password });
-      const data = await res.json();
-
-      if (res.ok && data.user) {
-        _currentUser = data.user;
-        if (data.csrfToken) _csrfToken = data.csrfToken;
-        try {
-          localStorage.setItem(AUTH_KEY, JSON.stringify(_currentUser));
-        } catch {}
-
-        if (window.Schools) {
-          window.Schools.setActiveSchool(_currentUser.schoolId);
-        }
-        return _currentUser;
-      }
-
-      // If backend explicitly rejected credentials (401, 422, 429)
-      if (res.status === 401 || res.status === 429 || res.status === 422) {
-        return { error: data.error || 'Kullanıcı adı veya şifre hatalı.' };
-      }
+      data = await res.json();
     } catch {
-      // Backend server unreachable (offline or PHP not started)
-      console.warn('[ODİS Auth] Backend sunucusuna ulaşılamadı. Çevrimdışı demo modunda deneniyor...');
+      data = null;
     }
 
-    // Offline / Demo fallback
-    const localUser = loginLocalDemo(username, password);
-    if (localUser) {
-      if (typeof UI !== 'undefined' && UI.showToast) {
-        UI.showToast('Çevrimdışı / Demo modunda giriş yapıldı.', 'info');
-      }
-      return localUser;
+    if (res.ok && data && isValidServerUser(data.user)) {
+      _currentUser = data.user;
+      _csrfToken = (typeof data.csrfToken === 'string' && data.csrfToken.length > 0) ? data.csrfToken : csrfResult.token;
+      _sessionState = 'authenticated';
+      _backendAvailable = true;
+      _lastAuthError = null;
+      return _currentUser;
     }
 
-    return { error: 'Kullanıcı adı veya şifre hatalı.' };
-  })();
+    // Any unsuccessful login clears any existing client session state
+    resetClientSession(res.status >= 500 ? 'server_error' : 'unauthenticated');
+
+    if (res.status >= 500) {
+      _backendAvailable = false;
+      const serverMsg = (data && data.error) ? data.error : 'Kimlik doğrulama servisi geçici olarak kullanılamıyor.';
+      _lastAuthError = serverMsg;
+      return { error: serverMsg, isServerError: true };
+    }
+
+    _backendAvailable = true;
+    if (res.status === 419) {
+      return {
+        error: (data && data.error) ? data.error : 'Güvenlik belirteci (CSRF) doğrulanamadı. Lütfen tekrar deneyin.',
+        isCsrfError: true,
+      };
+    }
+
+    return {
+      error: (data && data.error) ? data.error : 'Kullanıcı adı veya parola hatalı.',
+    };
+  } catch {
+    resetClientSession('network_error');
+    _backendAvailable = false;
+    _lastAuthError = 'Sunucuya ulaşılamıyor. Ağ bağlantınızı ve PHP sunucu durumunu kontrol edin.';
+    return {
+      error: _lastAuthError,
+      isNetworkError: true,
+    };
+  }
 }
 
 /**
- * Check active server-side session.
+ * Initialize and verify active server-side session ONLY via PHP /auth/me.php.
+ * Distinguishes between valid unauthenticated state and backend network/server failures.
+ *
+ * @returns {Promise<{status: string, user: object|null, backendAvailable: boolean, error: string|null}>}
  */
 async function initSession() {
-  if (isNodeEnv) return _currentUser;
+  clearLegacyClientStorage();
+
+  if (typeof fetch !== 'function') {
+    resetClientSession('network_error');
+    _backendAvailable = false;
+    _lastAuthError = 'İstek motoru (fetch) bu ortamda kullanılamıyor.';
+    return { status: _sessionState, user: null, backendAvailable: false, error: _lastAuthError };
+  }
 
   try {
     const res = await fetch(`${BACKEND_BASE}/auth/me.php`, {
+      method: 'GET',
       credentials: 'same-origin',
       cache: 'no-store',
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.user) {
-        _currentUser = data.user;
-        if (data.csrfToken) _csrfToken = data.csrfToken;
-        try {
-          localStorage.setItem(AUTH_KEY, JSON.stringify(_currentUser));
-        } catch {}
-        return _currentUser;
-      }
+
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
     }
+
+    if (res.status >= 500) {
+      resetClientSession('server_error');
+      _backendAvailable = false;
+      _lastAuthError = (data && data.error) ? data.error : 'Backend veya veritabanı servisi geçici olarak kullanılamıyor (HTTP ' + res.status + ').';
+      return { status: _sessionState, user: null, backendAvailable: false, error: _lastAuthError };
+    }
+
+    if (res.status === 401 || res.status === 403) {
+      resetClientSession('unauthenticated');
+      _backendAvailable = true;
+      _lastAuthError = null;
+      return { status: _sessionState, user: null, backendAvailable: true, error: null };
+    }
+
+    if (!res.ok || !data || typeof data !== 'object') {
+      resetClientSession('server_error');
+      _backendAvailable = false;
+      _lastAuthError = 'Kimlik doğrulama sunucusundan geçersiz yanıt alındı (HTTP ' + res.status + ').';
+      return { status: _sessionState, user: null, backendAvailable: false, error: _lastAuthError };
+    }
+
+    _backendAvailable = true;
+
+    if (isValidServerUser(data.user)) {
+      _currentUser = data.user;
+      _csrfToken = (typeof data.csrfToken === 'string' && data.csrfToken.length > 0) ? data.csrfToken : _csrfToken;
+      _sessionState = 'authenticated';
+      _lastAuthError = null;
+      return { status: _sessionState, user: _currentUser, backendAvailable: true, error: null };
+    }
+
+    // Server reached cleanly, but user is not authenticated
+    resetClientSession('unauthenticated');
+    _lastAuthError = null;
+    return { status: _sessionState, user: null, backendAvailable: true, error: null };
   } catch {
-    // Network error / offline mode
+    // Network unreachable / backend stopped: NEVER restore localStorage or let user in
+    resetClientSession('network_error');
+    _backendAvailable = false;
+    _lastAuthError = 'Kimlik doğrulama sunucusuna (PHP Backend) bağlanılamıyor. Ağ bağlantısını ve sunucuyu kontrol edin.';
+    return { status: _sessionState, user: null, backendAvailable: false, error: _lastAuthError };
   }
-
-  // Restore cached session if present
-  try {
-    const cached = localStorage.getItem(AUTH_KEY);
-    if (cached) {
-      _currentUser = JSON.parse(cached);
-      return _currentUser;
-    }
-  } catch {}
-
-  _currentUser = null;
-  return null;
 }
 
 /**
- * Logout from both PHP backend and local session cache.
+ * Verify current session is still active on the PHP backend.
+ */
+async function verifyActiveSession() {
+  return initSession();
+}
+
+/**
+ * Logout from both PHP backend and client in-memory state.
+ * Client session state is guaranteed to be cleared under all conditions.
  */
 async function logout() {
-  if (!isNodeEnv) {
-    try {
-      await apiPost('auth/logout.php', {});
-    } catch {}
+  const tokenForLogout = _csrfToken;
+  resetClientSession('unauthenticated');
+
+  if (typeof fetch !== 'function') {
+    return;
   }
-  _currentUser = null;
-  _csrfToken = null;
+
   try {
-    localStorage.removeItem(AUTH_KEY);
-  } catch {}
+    let csrf = tokenForLogout;
+    if (!csrf) {
+      csrf = await fetchCsrfToken();
+    }
+    if (!csrf) {
+      return;
+    }
+
+    await fetch(`${BACKEND_BASE}/auth/logout.php`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrf,
+      },
+      body: JSON.stringify({}),
+    });
+  } catch {
+    // Client session has already been cleared
+  } finally {
+    resetClientSession('unauthenticated');
+  }
 }
 
 function getCurrentUser() {
@@ -261,61 +357,65 @@ function getCurrentUser() {
 }
 
 function isLoggedIn() {
-  return _currentUser !== null;
+  return isValidServerUser(_currentUser) && _sessionState === 'authenticated';
 }
 
 function hasRole(role) {
-  return _currentUser !== null && _currentUser.role === role;
+  return isLoggedIn() && _currentUser.role === role;
 }
 
 function canViewPrivateCounselingNotes() {
-  return _currentUser !== null && _currentUser.role === 'counselor';
+  return isLoggedIn() && _currentUser.role === 'counselor';
 }
 
 function canManageSystem() {
-  return _currentUser !== null && _currentUser.role === 'admin';
+  return isLoggedIn() && _currentUser.role === 'admin';
 }
 
 function getDisplayName() {
-  return _currentUser ? _currentUser.displayName : 'Bilinmeyen Kullanıcı';
+  return isLoggedIn() ? _currentUser.displayName : 'Misafir Kullanıcı';
 }
 
 function getCurrentSchoolId() {
-  if (_currentUser && _currentUser.schoolId) return _currentUser.schoolId;
-  return (typeof window !== 'undefined' && window.Schools) ? window.Schools.getActiveSchoolId() : 'school_kasif';
+  return isLoggedIn() ? _currentUser.schoolId : null;
 }
 
-// Public API
+function getSessionStatus() {
+  return _sessionState;
+}
+
+function isBackendAvailable() {
+  return _backendAvailable;
+}
+
+function getLastAuthError() {
+  return _lastAuthError;
+}
+
+const AuthExports = {
+  initSession,
+  verifyActiveSession,
+  login,
+  logout,
+  getCurrentUser,
+  isLoggedIn,
+  hasRole,
+  canViewPrivateCounselingNotes,
+  canManageSystem,
+  getDisplayName,
+  getCurrentSchoolId,
+  getCsrfToken,
+  fetchCsrfToken,
+  apiPost,
+  getSessionStatus,
+  isBackendAvailable,
+  getLastAuthError,
+};
+
 if (typeof window !== 'undefined') {
-  window.Auth = {
-    initSession,
-    login,
-    logout,
-    getCurrentUser,
-    isLoggedIn,
-    hasRole,
-    canViewPrivateCounselingNotes,
-    canManageSystem,
-    getDisplayName,
-    getCurrentSchoolId,
-    getCsrfToken,
-    DEMO_USERS,
-  };
+  window.Auth = AuthExports;
 }
 
 if (typeof global !== 'undefined') {
-  global.Auth = {
-    initSession,
-    login,
-    logout,
-    getCurrentUser,
-    isLoggedIn,
-    hasRole,
-    canViewPrivateCounselingNotes,
-    canManageSystem,
-    getDisplayName,
-    getCurrentSchoolId,
-    getCsrfToken,
-    DEMO_USERS,
-  };
+  global.Auth = AuthExports;
 }

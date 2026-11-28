@@ -1,172 +1,129 @@
-# ODİS v3 — Çok Okullu Okul Düzen, Gözlem, Rehberlik ve Yönetim Sistemi
+# ODİS — Okul Düzen, Gözlem, Rehberlik ve Yönetim Sistemi
 
-![ODİS Sürüm](https://img.shields.io/badge/S%C3%BCr%C3%BCm-3.0.0-blue)
-![PWA Uyumlu](https://img.shields.io/badge/PWA-Uyumlu-success)
-![Çok Okullu Mimari](https://img.shields.io/badge/Mimari-%C3%87ok_Okullu_Multi--Tenant-green)
-![IndexedDB v4](https://img.shields.io/badge/IndexedDB-v4_E%C4%9Fitim_Y%C4%B1l%C4%B1_Y%C3%B6netimi-orange)
-![Lisans](https://img.shields.io/badge/Lisans-MIT-lightgrey)
+![Durum](https://img.shields.io/badge/Durum-Geli%C5%9Ftirme_%2F_A%C5%9Fama_1_G%C3%BCvenlik-orange)
+![Mimari](https://img.shields.io/badge/Mimari-PHP_8.3_%2B_MySQL_8.4-blue)
+![Yetkilendirme](https://img.shields.io/badge/Auth-HttpOnly_Session_%2B_CSRF-green)
+![Üretim Durumu](https://img.shields.io/badge/%C3%9Cretim-Haz%C4%B1r_De%C4%9Fil-red)
 
-**ODİS v3 (Okul Düzen, Gözlem ve Rehberlik Sistemi)**; 17 Ekim 2026 Sistem İnceleme ve Yeniden Tasarım Raporu doğrultusunda, tek okula yönelik bir prototipten **merkezi çok okullu (multi-tenant)**, güvenli ve sürdürülebilir bir kurumsal okul yönetim ve öğrenci destek platformuna dönüştürülmüştür.
-
----
-
-## 🏛️ v3 Sistem Mimarisi ve Temel İlkeler
-
-```text
-ODİS — Çok Okullu Merkezi Mimari
-│
-├── Kaşif Kalkavan Anadolu Lisesi (school_kasif)
-│   ├── Personel (Öğretmen, İdare, Rehberlik)
-│   ├── Eğitim-Öğretim Yılları (2025-2026 Arşiv, 2026-2027 Aktif...)
-│   ├── Öğrenciler & Sınıflar (9-A, 10-B, 11-A...)
-│   ├── Düzen Kayıtları & Aynı Gün Tekrar Kontrolü
-│   ├── Gözlemler & Rehberlik Yönlendirmeleri (Disiplin Süreci Odaklı)
-│   └── Çoklu Filtreli Raporlar & XLSX / PDF Dışa Aktarımı
-│
-├── Atatürk Fen Lisesi (school_ataturk)
-│   └── [Tam Yalıtılmış Okul Veri Seti - cross-school isolation]
-│
-└── Cumhuriyet MTAL (school_cumhuriyet)
-    └── [Tam Yalıtılmış Okul Veri Seti - cross-school isolation]
-```
-
-### 🎯 Temel Tasarım İlkeleri
-1. **Öğrencileri Etiketlemeyen Yaklaşım:** Düzen kayıtları asla otomatik bir "risk puanı" veya "sorunlu öğrenci" etiketi üretmez.
-2. **Çok Okullu Veri Yalıtımı:** Her okul benzersiz bir `school_id` ile tanımlanır. Bir okulun personeli veya idarecisi diğer okulun kayıtlarına asla erişemez.
-3. **Net Sistem Ayrımı (ODİS vs. Okul Güvenliği):** ODİS yalnızca öğrenci kural ve disiplin süreçlerine odaklanır. Güvenlik görevlileri, hizmetliler, acil durum ve bina/kapı fiziki yönetimi ayrı **"Okul Güvenliği Sistemi"**nde yer alır; ODİS'te bu roller yer almaz.
-4. **Rehberliğin Disiplin Destek Kapsamı:** Rehberlik servisi ODİS'te yalnızca idarenin yönlendirdiği disiplin süreçlerini takip eder ve geri bildirim verir. Gizli psikolojik danışmanlık seans notları ODİS bünyesinde tutulmaz.
-5. **Eğitim-Öğretim Yılı ve Sınıf Tarihçesi:** Her kayıt oluşturulduğu dönemin `academicYearId` ve öğrencinin o anki sınıfı (`studentClass`) ile saklanır. Yıl atlatma ve terfilerde geçmiş veriler bozulmaz.
+> **⚠️ ÖNEMLİ DURUM BİLDİRİMİ (ÜRETİME HAZIR DEĞİLDİR):**  
+> Bu sürüm (**Aşama 1: Kimlik Doğrulama Sıkılaştırması**), demo girişlerini, çevrimdışı oturum düşüşlerini ve `localStorage` tabanlı sahte oturumları kaldırarak yalnızca **PHP 8 + MySQL oturum tabanlı kimlik doğrulamayı** geçerli kılmıştır.  
+> Ancak **öğrenci, okul düzeni, gözlem, rehberlik destek süreci ve idari işlem veri modülleri** (`js/students.js`, `js/records.js`, `js/schools.js`, `js/admin-actions.js`, `js/dashboard.js`) henüz istemci tarafında `IndexedDB` kullanmaktadır ve PHP REST API'ye tam olarak bağlanmamıştır. Bu nedenle henüz API'ye taşınmamış verilerin gerçek okul verisi gibi gösterilmemesi için korumalı veri ekranları geçici olarak kilitlenmiştir. **Sistem şu anki haliyle üretim kullanımı için hazır değildir.**
 
 ---
 
-## 🚀 Öne Çıkan v3 Modülleri
+## 🏛️ Gerçek PHP 8 + MySQL 8 Mimari ve Güvenlik Modeli
 
-### 1. Çok Okullu (Multi-Tenant) Mimari & Eğitim Yılı Yönetimi
-- Tüm veritabanı tablolarında (`students`, `staff`, `classes`, `academic_years`, `order_records`, `observations`, `support_cases`, `admin_actions`, `audit_logs`) `schoolId` indekslemesi ve sorgu kapsamı.
-- İdare panelinde tek tıkla okul değiştirme ve anlık veri yalıtımı testi.
-- Öğrenci numaraları okul bazında tekildir; farklı okullar aynı öğrenci numarasını çakışma olmadan kullanabilir.
+### 1. Sunucu Tarafı Kimlik Doğrulama (Tek Geçerli Mekanizma)
+- Tüm oturum doğrulamaları PHP 8.3 backend (`backend/api/auth/login.php`, `me.php`, `logout.php`, `csrf.php`) ve MySQL `users` tablosu üzerinden gerçekleştirilir.
+- **Oturum Güvenliği:** `HttpOnly`, `SameSite=Lax`, `session.use_strict_mode=1`, `session.use_only_cookies=1` ve 1800 saniye (30 dk) hareketsizlik zaman aşımı.
+- **CSRF Koruması:** Giriş, çıkış ve tüm yazma istekleri `X-CSRF-Token` başlığı ile gönderilir ve sunucuda `hash_equals()` ile doğrulanır. CSRF belirteci alınamazsa istemci istek göndermez.
+- **Kaba Kuvvet (Brute-Force) Koruması:** `login_attempts` tablosu üzerinden 15 dakika içinde aynı kullanıcı anahtarı (`SHA-256`) + IP adresinden 5 başarısız deneme sonrası hız sınırlaması (HTTP 429) uygulanır.
+- **İstemci Depolama Yasağı:** `localStorage` üzerinde kullanıcı, rol veya okul kimliği saklanmaz ve oturum kanıtı olarak kabul edilmez. Sunucu erişilemediğinde uygulama güvenli biçimde kilitlenir.
 
-### 2. XLSX / CSV 7 Aşamalı Aktarım Motoru (Section 3)
-Öğrenci ve personel listelerini toplu olarak sisteme güvenle aktaran entegre motor:
-1. **Dosya Yükle:** `.xlsx`, `.xls` veya `.csv` dosyasını sürükleyip bırakın (SheetJS entegrasyonu + çevrimdışı CSV ayrıştırıcı).
-2. **Sütunları Eşleştir:** Dosya sütun başlıklarını sistem alanlarıyla otomatik eşleştirme.
-3. **Kontrol Et:** Zorunlu alan doğrulaması, geçerli sınıf/şube/rol kontrolü ve mükerrer kayıt tespiti.
-4. **Hataları Göster:** Hatalı satırları ve eksik alanları açıkça listeleme.
-5. **Önizle:** *Yeni Kayıtlar*, *Güncellenecek Kayıtlar* ve *Hatalı/Atlanacak Satırlar* olarak kategorize edilmiş tablo görünümü.
-6. **Onayla ve Aktar:** Kullanıcı onayının ardından işlem bütünlüğüyle güvenli kayıt ve otomatik denetim günlüğü (`audit_log`).
-7. **Sonucu Raporla:** Başarılı, güncellenen ve atlanan satırların detaylı istatistik raporu.
-*(Öğrenci ve Personel için tek tıkla örnek CSV şablonu indirme desteği mevcuttur).*
+### 2. Çok Okullu Veri Yalıtımı (Multi-Tenant Isolation)
+- Her okul benzersiz `school_id` kimliği ile ayrılır (`schools` tablosu).
+- Kullanıcının `school_id` bilgisi yalnızca sunucu oturumundan (`current_user($pdo)`) okunur; istemci gövdesinden veya URL parametresinden gönderilen `school_id` değerleri backend tarafında yok sayılır.
 
-### 3. Öğretmenler Arası Kayıt Görünürlüğü & Rehberlik Gizliliği (Section 4)
-- **Nöbetçi Öğretmenler:** Nöbet devir teslimlerinde ve öğrenci bağlamında geçmiş genel düzen kayıtlarını (Tarih, saat, kural türü, oluşturan öğretmen) şeffaf biçimde görebilir.
-- **Hassas Rehberlik Gizliliği (KVKK):** Öğrencinin bir destek sürecinde olduğu bilgisi yetkili öğretmenlerce bilinirken, psikolojik danışmanlık özel görüşme notları ve değerlendirmeleri (`privateNotes`) **yalnızca Rehberlik personeline** açıktır. Öğretmen veya idareci ekranlarında bu alanlar sansürlenir ve KVKK gizlilik rozeti gösterilir.
+### 3. Rol Tabanlı Yetkilendirme (RBAC) ve KVKK Rehberlik Gizliliği
+- **Roller:** `teacher` (Öğretmen), `counselor` (Rehberlik Servisi), `admin` (İdareci).
+- İstemci tarafındaki yönlendirici (`js/router.js`) yalnızca arayüz gizliliği ve UX koruması sağlar; asıl yetkilendirme her PHP API uç noktasında `require_user()` ve `require_role()` ile zorunlu kılınır.
+- **Çift Katmanlı Rehberlik Gizliliği:** Özel klinik görüşme notları (`counseling_session_notes` tablosu) yalnızca `counselor` rolüne açıktır (`can_view_counseling_notes()`). İdareciler ve öğretmenler bu notlara erişemez; özel notlar `audit_logs` tablosuna yazılmaz.
 
-### 4. Aynı Gün Tekrar Kontrolü (Section 5)
-- Bir öğrenciye aynı gün içerisinde aynı kural türünde (örn. "Okul Arması") yeni bir kayıt eklenmek istendiğinde sistem kullanıcıyı uyarır:
-  > *"Bugün benzer bir kayıt var. Ahmet Yılmaz için bugün 08:14'te 'Okul Arması' kaydı oluşturulmuş. Önceki kaydı ve saatini kontrol edin."*
-- Kullanıcıya **[İptal]** ve **[Yine de Kaydet]** seçenekleri sunulur; isteğe bağlı olarak tekrar gerekçesi girilebilir. Bu sayede mükerrer kayıtlar önlenirken meşru tekrarlar engellenmez.
-
-### 5. Gelişmiş Raporlama, Analiz ve Dışa Aktarma (Section 6)
-- **Çoklu Filtreleme Motoru:** Tarih aralığı (Bugün, Bu Hafta, Bu Ay, Özel Tarih), Sınıf/Şube, Kural Kategorisi, Personel/Öğretmen, Tekrar durumu filtreleri.
-- **Analitik Göstergeler:** Kategori bazında dağılım yüzdeleri, sınıf yoğunlukları ve tekrar kayıt analizleri.
-- **Dışa Aktarma Formatları:**
-  - **Excel (`.xlsx`):** SheetJS kütüphanesiyle otomatik sütun genişlikli biçimlendirilmiş kurumsal tablo.
-  - **CSV (UTF-8 BOM):** Excel ve diğer araçlarla %100 Türkçe karakter uyumlu dışa aktarım.
-  - **Yazdır / PDF:** `@media print` stil desteğiyle A4 formatında temiz çıktı.
-
-### 6. Personel Yönetimi (Section 8.2)
-- Kurumsal Roller: **Öğretmen**, **İdareci**, **Rehberlik Servisi**. *(Güvenlik görevlisi ve hizmetli personeli ayrı Okul Güvenliği Sisteminde yer alır)*
-- Personel arama, yeni personel ekleme, rol atama ve Aktif/Pasif durum yönetimi.
-
-### 7. Sistem Denetim Günlüğü (Audit Trail - Section 7)
-- Veri oluşturma, güncelleme, silme ve XLSX toplu aktarım işlemleri; işlem zamanı, işlem yapan kullanıcı, okul kimliği ve açıklama bilgisiyle değişmez `audit_logs` günlüğüne kaydedilir.
+### 4. Akademik Yıl, Tekrar Kontrolü ve Soft Delete
+- **8 Düzen Kategorisi:** `kilik-kiyafet`, `sac`, `sakal`, `arma`, `makyaj`, `aksesuar`, `gec-gelme`, `diger`.
+- Öğrenci ve düzen kayıtları `academic_year_id` kapsamındadır; önceki dönem kayıtları arşivde korunur.
+- İptal edilen düzen kayıtları fiziksel olarak silinmez (`status = 'cancelled'`), denetim izinde saklanır.
 
 ---
 
-### 8. ODİS v1 PDF Şartnamesi & Karar Destek Çerçevesi
-Kaşif Kalkavan Anadolu Lisesi Tanıtım ve Kullanım Çerçevesi uyarınca sisteme entegre edilen mimari özellikler:
-- **Renkli Noktalar ve Dinamik Eşik Motoru (`js/status-engine.js`):**
-  - 🟢 **Normal Takip:** Son 30 günde 0–2 kayıt.
-  - 🟠 **Tekrarlayan Durum:** Son 30 günde 3–5 kayıt VEYA son 14 günde aynı kuralın 3 kez tekrarlanması.
-  - 🔴 **Yoğun Tekrar:** Son 30 günde 6+ kayıt VEYA son 30 günde aynı kuralın 5+ tekrarı.
-  - Eşikler okul idaresi tarafından dinamik olarak yapılandırılabilir; kod içine sabitlenmez.
-- **8 Kural Kategorisi:** Kılık/Kıyafet, Saç, Sakal, Okul Arması, Makyaj, Aksesuar, Geç Gelme, Diğer.
-- **Öğretmen Çoklu Kategori ve Son Bildirimler:** Tek işlemde birden fazla kategori seçebilme, anlık mükerrer kontrolü ve öğretmenin kendi girdiği son kayıtları izleyebilmesi.
-- **Hatalı Kayıt İptal Döngüsü (Soft Delete):** Öğretmen gerekçe ile iptal talebi açar, idare onaylar; kayıt veritabanından silinmez (`status: 'cancelled'`), sayaçtan düşer ve denetim izinde saklanır.
-- **İdari Değerlendirme Noktası (Checkpoint):** İdari işlem yapılan tarih milat kabul edilir; sonrasında gelen yeni ihlaller `⚡ İdari İşlem Sonrası Tekrar` olarak vurgulanır.
-- **Rehberlik Çift Katmanlı Not Ayrımı:** 🔒 `Özel Rehberlik Notu` (yalnızca rehberliğe açık, audit loguna kopyalanmaz) ile 📤 `İdareye Sonuç Notu` (idareye özet bildirim) kesin çizgilerle ayrılır.
+## 🛠️ Backend Kurulum Talimatları (Apache / WampServer)
+
+ODİS, PHP 8.1+ ve MySQL 8.0+ çalıştıran bir Apache web sunucusu gerektirir. Statik dosya sunucuları (`Live Server`, `python -m http.server`, `npx serve`) backend API'sini çalıştıramadığı için kullanılamaz.
+
+### Gereksinimler
+- PHP 8.1 veya üzeri (önerilen: PHP 8.3)
+- MySQL 8.0+ / MariaDB 10.4+
+- Apache (`mod_headers`, `.htaccess` `AllowOverride All` etkin)
+- PHP Eklentileri: `pdo_mysql`, `mbstring`, `json`, `session`
+
+### Kurulum Adımları
+
+1. **Yerel Yapılandırma Dosyasını Oluşturun:**
+   `backend/config/config.example.php` dosyasını `backend/config/config.local.php` adıyla kopyalayın ve yalnızca yerel/ortama özel veritabanı bilgilerinizi tanımlayın (`config.local.php` `.gitignore` kapsamındadır, sürüm kontrolüne gönderilmez).
+
+2. **Veritabanı Şemasını Uygulayın:**
+   - **Test Ortamı (`odis_test`):**
+     ```bash
+     php backend/scripts/migrate.php --target=odis_test
+     ```
+   - **Canlı Ortam (`odis` — Yalnızca yetkili kurulumda):**
+     ```bash
+     php backend/scripts/migrate.php --target=odis --force-live --skip-seed
+     ```
+   *(Not: Güvenlik gereği varsayılan/demo şifreler kaldırılmıştır. `--dry-run` parametresi ile önceden yapısal denetim yapılabilir.)*
+
+3. **Personel Hesabı Oluşturun (CLI):**
+   Yetkili personel hesapları yalnızca komut satırından ve **en az 12 karakterli güçlü parola** kuralıyla oluşturulur:
+   ```bash
+   php backend/scripts/create_user.php <kullanici_adi> <teacher|counselor|admin> <school_id>
+   ```
+
+4. **Backend Birim Kontrollerini Çalıştırın (Veritabanı Bağımsız):**
+   ```bash
+   php backend/scripts/test_backend.php
+   ```
 
 ---
 
-## 👥 Roller ve Hızlı Demo Girişleri
+## 🔒 Test ve Üretim Ortamlarının Ayrılması
 
-ODİS ilk sürümünde yalnızca temel disiplin paydaşlarına odaklanır:
+| Özellik | Test Ortamı (`odis_test`) | Üretim / Canlı Ortam (`odis`) |
+| :--- | :--- | :--- |
+| **Veritabanı Adı** | `odis_test` | `odis` |
+| **Migration Onayı** | `--target=odis_test` | `--target=odis --force-live` |
+| **Varsayılan Kullanıcı Tohumlama** | Yalnızca `ODIS_TEST_SEED_PASSWORD` ortam değişkeni (`>=12` karakter) tanımlıysa | Devre dışı (yalnızca `create_user.php`) |
+| **HTTPS / Çerez Politikası** | Yerel HTTP testlerinde `force_secure => false` | Üretimde HTTPS zorunlu (`force_secure => true`) |
+| **İstemci Seed Verisi (`SeedData`)** | Yalnızca test yapılandırması açıkça etkinse | Tamamen kapalı |
 
-| Okul | Rol | Kullanıcı Adı | Şifre | Görev Kapsamı |
-|---|---|---|---|---|
-| **Kaşif Kalkavan AL** | Nöbetçi Öğretmen | `ogretmen` | `odis123` | Düzen kaydı ekleme, tekrar uyarısı kontrolü, öğrenci sorgulama. |
-| **Kaşif Kalkavan AL** | Rehberlik Servisi | `rehberlik` | `odis123` | İdari yönlendirmeleri inceleme, disiplin destek geri bildirimi. |
-| **Kaşif Kalkavan AL** | Müdür Yardımcısı | `mudur` | `odis123` | Yönetim paneli, dönem yönetimi, personel, XLSX aktarımı, denetim günlüğü. |
-| **Atatürk Fen Lisesi** | Müdür | `afl_mudur` | `odis123` | Farklı okul kapsamında tam yalıtılmış yönetim ve veri seti. |
-| **Atatürk Fen Lisesi** | Öğretmen | `afl_ogretmen` | `odis123` | Atatürk Fen Lisesi öğrenci ve düzen verileri. |
-| **Atatürk Fen Lisesi** | Rehberlik | `afl_rehberlik` | `odis123` | Atatürk Fen Lisesi rehberlik yönlendirme takibi. |
-
----
-
-## 💻 Çalıştırma Talimatı
-
-ODİS v3, harici derleme/build adımı gerektirmeyen saf modern JavaScript (ES6+), PWA ve IndexedDB mimarisiyle çalışır.
-
-### VS Code Live Server ile
-1. `odis` klasörünü VS Code ile açın.
-2. `index.html` dosyasına sağ tıklayıp **"Open with Live Server"** seçin.
-3. Tarayıcınızda `http://127.0.0.1:5500` adresinde uygulama açılacaktır.
-
-### Python Yerel Sunucusu ile
-```bash
-cd odis
-python -m http.server 8000
-```
-Tarayıcınızda `http://localhost:8000` adresine gidin.
-
-### Node.js / npx ile
-```bash
-cd odis
-npx serve .
-```
+> **Uyarı:** Üretim veritabanı üzerinde asla otomatik test, seed veya deneme betiği çalıştırmayın.
 
 ---
 
-## 📁 Proje Dosya Yapısı
+## 📁 Proje Dosya Yapısı ve Mevcut Entegrasyon Durumu
 
 ```text
 odis/
-├── index.html              # Çok okullu uygulama ana iskeleti ve SheetJS CDN bağlantısı
-├── manifest.json           # PWA manifest yapılandırması
-├── sw.js                   # Service Worker (v2.1.0 çevrimdışı önbellekleme)
-├── css/
-│   ├── base.css            # Renk paleti, tipografi, grid ve değişkenler
-│   └── components.css      # Kartlar, modal pencereler, XLSX yükleyici, rapor filtreleri
+├── index.html                  # Ana SPA iskeleti
+├── manifest.json / sw.js       # PWA tanımları
+├── backend/
+│   ├── api/                    # PHP 8 REST API uç noktaları (Auth, Students, Records, Support, Audit...)
+│   ├── config/
+│   │   ├── config.php          # Hata sızıntısını engelleyen failsafe yapılandırıcı
+│   │   └── config.example.php  # Örnek yerel yapılandırma şablonu
+│   ├── database/schema.sql     # 13 tablolu ilişkisel MySQL şeması
+│   ├── scripts/                # CLI kurulum (migrate.php, create_user.php, test_backend.php)
+│   └── src/                    # bootstrap.php, Database.php, auth.php, http.php
 ├── js/
-│   ├── database.js         # IndexedDB v3 (schools, staff, classes, audit_logs ve schoolId indeksleri)
-│   ├── schools.js          # Okul yönetimi, Personel CRUD, Denetim günlüğü, 7 Adımlı XLSX Aktarımı
-│   ├── auth.js             # Çok okullu oturum yönetimi, KVKK gizlilik kontrolleri
-│   ├── seed-data.js        # Kaşif Kalkavan AL ve Atatürk FL örnek çok okullu veri seti (v3)
-│   ├── students.js         # Okul kapsamlı öğrenci sorguları ve numara tekilliği
-│   ├── records.js          # Düzen, gözlem, destek ve aynı gün tekrar kontrol mekanizması
-│   ├── dashboard.js        # Okul bazlı yönetici ve öğretmen gösterge metrikleri
-│   ├── ui.js               # UI bileşenleri, tekrar kontrol modalı, Excel (.xlsx) & CSV dışa aktarıcı
-│   └── app.js              # Uygulama yönlendiricisi, çok okullu arayüz ve 8 bölümlü yönetim paneli
-└── README.md               # Detaylı sistem dokümantasyonu
+│   ├── auth.js                 # ✅ Hardened: Yalnızca PHP + MySQL oturumu (/auth/*)
+│   ├── router.js               # ✅ Hardened: Sunucu oturumu ve kilit kontrolü
+│   ├── app.js                  # ✅ Hardened: Başlatma kilidi & entegrasyon durumu kapısı
+│   ├── teacher.view.js         # ✅ Demo girişleri ve sabit şifreler temizlendi
+│   ├── admin.view.js           # ⏳ Korumalı kapı arkasında (API geçişi bekliyor)
+│   ├── counselor.view.js       # ⏳ Korumalı kapı arkasında (API geçişi bekliyor)
+│   ├── student.view.js         # ⏳ Korumalı kapı arkasında (API geçişi bekliyor)
+│   ├── students.js             # ⏳ IndexedDB kullanıyor -> Aşama 2 API entegrasyonu bekliyor
+│   ├── records.js              # ⏳ IndexedDB kullanıyor -> Aşama 2 API entegrasyonu bekliyor
+│   ├── schools.js              # ⏳ IndexedDB kullanıyor -> Aşama 2 API entegrasyonu bekliyor
+│   ├── admin-actions.js        # ⏳ IndexedDB kullanıyor -> Aşama 2 API entegrasyonu bekliyor
+│   └── dashboard.js            # ⏳ IndexedDB kullanıyor -> Aşama 2 API entegrasyonu bekliyor
+└── reports/                    # Güvenlik ve faz denetim raporları
 ```
 
 ---
 
-## 🛡️ Güvenlik ve KVKK Uyumluluğu Özeti
+## 📌 Sonraki Aşama Yol Haritası (Aşama 2)
 
-- **Yetki Sınırlandırması:** Bir öğretmenin öğrencinin rehberlik sürecinde olduğunu bilmesi, özel psikolojik danışma notlarını okuyabileceği anlamına gelmez.
-- **Tekrar Kontrolü:** Aynı gün mükerrer kayıtlar uyarıyla tespit edilir ancak kullanıcı gerekçe belirterek meşru durumları kaydedebilir.
-- **Denetlenebilirlik:** Tüm veri aktarımları, durum güncellemeleri ve kritik işlemler zaman damgası ve kullanıcı kimliğiyle `audit_logs` üzerinde izlenir.
-
----
-*ODİS v3 — Kaşif Kalkavan Anadolu Lisesi & Çok Okullu Eğitim Yönetim Platformu*
+Üretime geçiş öncesinde tamamlanması gereken adımlar:
+1. `js/students.js`, `js/records.js`, `js/schools.js`, `js/admin-actions.js` ve `js/dashboard.js` modüllerinin `IndexedDB` çağrılarından arındırılarak mevcut `/backend/api/*` REST uç noktalarına bağlanması.
+2. Tüm yazma işlemlerinde `Auth.apiPost()` üzerinden `X-CSRF-Token` başlığının zorunlu olarak iletilmesi.
+3. İzole `odis_test` ortamı üzerinde uçtan uca entegrasyon testlerinin (API + UI) geçirilmesi.

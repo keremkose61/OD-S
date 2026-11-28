@@ -183,11 +183,13 @@ async function runAllTests() {
   // Seed Initial Demo Data
   await window.SeedData.seed();
 
+const TEST_PASS = process.env.ODIS_TEST_PASSWORD || '';
+
   // ------------------------------------------------------------------
   // TEST 1: Öğretmen hesabıyla giriş -> Öğretmen ekranı açılmalı
   // ------------------------------------------------------------------
   console.log('👉 SENARYO 1: Öğretmen hesabıyla giriş testi...');
-  const loginTeacher = await Auth.login('ogretmen', 'odis123');
+  const loginTeacher = await Auth.login('ogretmen', TEST_PASS);
   assert(loginTeacher !== null, 'Öğretmen hesabı ile giriş başarılı.');
   assert(loginTeacher.role === 'teacher', 'Kullanıcı rolü "teacher" olarak doğrulandı.');
   
@@ -222,7 +224,7 @@ async function runAllTests() {
   // ------------------------------------------------------------------
   console.log('\n👉 SENARYO 3: Farklı okul hesabıyla giriş ve veri yalıtımı (Multi-Tenant)...');
   // 1. Okul: Kaşif Kalkavan AL
-  await Auth.login('ogretmen', 'odis123');
+  await Auth.login('ogretmen', TEST_PASS);
   const kasifSchoolId = Auth.getCurrentSchoolId();
   assert(kasifSchoolId === 'school_kasif', 'Kaşif Kalkavan AL aktif okul kimliği doğrulandı.');
   const kasifStudents = await Students.getAll();
@@ -230,7 +232,7 @@ async function runAllTests() {
   assert(kasifStudents.every(s => s.schoolId === 'school_kasif'), 'Tüm öğrenciler eksiksiz "school_kasif"e aittir.');
 
   // 2. Okul: Atatürk Fen Lisesi
-  await Auth.login('afl_ogretmen', 'odis123');
+  await Auth.login('afl_ogretmen', TEST_PASS);
   const aflSchoolId = Auth.getCurrentSchoolId();
   assert(aflSchoolId === 'school_ataturk', 'Atatürk Fen Lisesi aktif okul kimliği doğrulandı.');
   const aflStudents = await Students.getAll();
@@ -245,7 +247,7 @@ async function runAllTests() {
   // TEST 4: Aynı öğrenciye aynı gün tekrar kayıt -> Uyarı gösterilmeli
   // ------------------------------------------------------------------
   console.log('\n👉 SENARYO 4: Aynı öğrenciye aynı gün tekrar kayıt ve mükerrer uyarısı...');
-  await Auth.login('ogretmen', 'odis123');
+  await Auth.login('ogretmen', TEST_PASS);
   const targetStudent = kasifStudents[0];
   const testCategory = 'kilik-kiyafet';
 
@@ -393,13 +395,13 @@ async function runAllTests() {
   });
 
   // 1. ÖĞRETMEN rolüyle öğrenci detay ekranı inceleniyor
-  await Auth.login('ogretmen', 'odis123');
+  await Auth.login('ogretmen', TEST_PASS);
   await renderStudentDetail(targetStudent.id);
   assert(!appElement.innerHTML.includes(secretNoteText), 'Öğretmen ekranında gizli psikolojik danışmanlık notu KESİNLİKLE GÖRÜNMEZ.');
   assert(appElement.innerHTML.includes('Rehberlik sevk takip detayları ve idari bildirimler İdare ve Rehberlik Servisi yetkisine açıktır'), 'Öğretmene KVKK kilit rozeti ve yetki bilgilendirmesi gösterildi.');
 
   // 2. REHBERLİK rolüyle öğrenci detay ekranı inceleniyor
-  await Auth.login('rehberlik', 'odis123');
+  await Auth.login('rehberlik', TEST_PASS);
   await renderStudentDetail(targetStudent.id);
   assert(appElement.innerHTML.includes(secretNoteText), 'Yetkili Rehberlik personeli gizli değerlendirme notunu başarıyla görüntüledi.');
   assert(appElement.innerHTML.includes('Görüşme Notu / Güncelle'), 'Rehberlik personeline görüşme notu güncelleme butonu açıldı.');

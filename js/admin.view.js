@@ -13,6 +13,10 @@
 let adminActiveSection = 'home';
 
 async function renderAdminDashboard(section) {
+  if (typeof window !== 'undefined' && window.Router && !window.Router.enforceViewAccess(window.Router.ROUTES.ADMIN_DASHBOARD, ['admin'])) {
+    return;
+  }
+
   adminActiveSection = section || 'home';
   const app = document.getElementById('app');
   const screen = document.createElement('div');
@@ -20,11 +24,6 @@ async function renderAdminDashboard(section) {
   screen.id = 'screen-admin-dashboard';
 
   const user = Auth.getCurrentUser();
-  if (!user || user.role !== 'admin') {
-    UI.showToast('Yetkisiz erişim engellendi: Yönetici paneline yalnızca idareciler erişebilir.', 'error');
-    Router.navigate(user?.role === 'counselor' ? Router.ROUTES.COUNSELOR_DASHBOARD : Router.ROUTES.TEACHER_HOME);
-    return;
-  }
   const activeSchool = await Schools.getActiveSchool();
   const allSchools = await Schools.getAll();
   const allAcademicYears = await AcademicYears.getAll(activeSchool.id);
@@ -195,8 +194,8 @@ function setupAdminSidebarEvents() {
   });
 
   document.querySelectorAll('[data-action="logout"]').forEach(el => {
-    el.addEventListener('click', () => {
-      Auth.logout();
+    el.addEventListener('click', async () => {
+      await Auth.logout();
       Router.navigate(Router.ROUTES.LOGIN);
       UI.showToast('Çıkış yapıldı.', 'info');
     });

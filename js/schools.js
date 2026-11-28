@@ -52,31 +52,34 @@
   ];
 
   function getActiveSchoolId() {
-    return localStorage.getItem(ACTIVE_SCHOOL_KEY) || 'school_kasif';
+    if (typeof Auth !== 'undefined' && Auth.isLoggedIn && Auth.isLoggedIn()) {
+      return Auth.getCurrentSchoolId();
+    }
+    return null;
   }
 
   async function getActiveSchool() {
     const schoolId = getActiveSchoolId();
+    if (!schoolId) return null;
     try {
       const school = await Database.get(Database.STORES.SCHOOLS, schoolId);
       if (school) return school;
     } catch (e) {
       console.warn('Database not ready, using fallback school:', e);
     }
-    return DEFAULT_SCHOOLS.find(s => s.id === schoolId) || DEFAULT_SCHOOLS[0];
+    const authUser = (typeof Auth !== 'undefined' && Auth.getCurrentUser) ? Auth.getCurrentUser() : null;
+    return DEFAULT_SCHOOLS.find(s => s.id === schoolId) || (authUser ? { id: schoolId, name: authUser.schoolName || schoolId, code: '' } : null);
   }
 
   async function setActiveSchool(schoolId) {
-    localStorage.setItem(ACTIVE_SCHOOL_KEY, schoolId);
-    // Log school switch
-    await Audit.log({
-      action: 'SWITCH_SCHOOL',
-      entityType: 'school',
-      entityId: schoolId,
-      details: `Aktif okul değiştirildi: ${schoolId}`,
-    });
-    // Trigger window event
-    window.dispatchEvent(new CustomEvent('schoolChanged', { detail: { schoolId } }));
+    const sessionSchoolId = getActiveSchoolId();
+    if (!sessionSchoolId || schoolId !== sessionSchoolId) {
+      console.warn('[ODİS Security] Okul kimliği oturum dışında değiştirilemez.');
+      return;
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('schoolChanged', { detail: { schoolId: sessionSchoolId } }));
+    }
   }
 
   async function getAllSchools() {
