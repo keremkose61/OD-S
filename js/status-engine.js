@@ -24,33 +24,62 @@
     postAdminWindowDays: 30,   // İdari işlem sonrası izleme penceresi (gün)
   };
 
+  let _serverThresholdsBySchool = {};
+
   /**
-   * Okul eşik ayarlarını döndürür (sunucu tablosu eklenene kadar sistem varsayılanları kullanılır; localStorage okunmaz)
+   * Okul eşik ayarlarını döndürür (yalnızca bellek içi sunucu önbelleği veya sistem varsayılanı; localStorage okunmaz)
    */
-  function getThresholds(_ignoredSchoolId) {
+  function getThresholds(schoolId) {
+    const activeSchoolId = (window.Auth && window.Auth.getCurrentSchoolId && window.Auth.getCurrentSchoolId()) || schoolId || '';
+    if (activeSchoolId && _serverThresholdsBySchool[activeSchoolId]) {
+      return { ...DEFAULT_THRESHOLDS, ..._serverThresholdsBySchool[activeSchoolId] };
+    }
     return { ...DEFAULT_THRESHOLDS };
   }
 
   /**
-   * Okula ait eşik ayarlarını güncelleme isteği (henüz sunucu endpointi ve school_thresholds tablosu mevcut değil)
+   * Sunucudan okul eşik ayarlarını çeker ve bellek içi önbelleğe alır
    */
-  async function saveThresholds() {
-    window.ApiClient.notImplemented(
-      'StatusEngine',
-      'saveThresholds',
-      'backend/api/settings/thresholds.php endpointi ve school_thresholds tablosu henüz mevcut değil.'
-    );
+  async function loadThresholds() {
+    if (!window.ApiClient) return { ...DEFAULT_THRESHOLDS };
+    const res = await window.ApiClient.get('settings/thresholds.php');
+    const merged = { ...DEFAULT_THRESHOLDS, ...(res?.thresholds || {}) };
+    const schoolId = (window.Auth && window.Auth.getCurrentSchoolId && window.Auth.getCurrentSchoolId()) || '';
+    if (schoolId && res?.persisted) {
+      _serverThresholdsBySchool[schoolId] = merged;
+    } else if (schoolId) {
+      delete _serverThresholdsBySchool[schoolId];
+    }
+    return merged;
   }
 
   /**
-   * Eşik ayarlarını fabrika ayarlarına sıfırlama isteği (henüz sunucu endpointi mevcut değil)
+   * Okula ait eşik ayarlarını POST /backend/api/settings/thresholds.php ile kaydeder
+   */
+  async function saveThresholds(schoolIdOrThresholds, maybeThresholds) {
+    const newThresholds = (maybeThresholds && typeof maybeThresholds === 'object')
+      ? maybeThresholds
+      : (schoolIdOrThresholds && typeof schoolIdOrThresholds === 'object' ? schoolIdOrThresholds : {});
+    const merged = { ...DEFAULT_THRESHOLDS, ...newThresholds };
+    const res = await window.ApiClient.post('settings/thresholds.php', merged);
+    const saved = { ...DEFAULT_THRESHOLDS, ...(res?.thresholds || merged) };
+    const activeSchoolId = (window.Auth && window.Auth.getCurrentSchoolId && window.Auth.getCurrentSchoolId()) || '';
+    if (activeSchoolId) {
+      _serverThresholdsBySchool[activeSchoolId] = saved;
+    }
+    return saved;
+  }
+
+  /**
+   * Eşik ayarlarını POST /backend/api/settings/thresholds-reset.php ile sıfırlar
    */
   async function resetThresholds() {
-    window.ApiClient.notImplemented(
-      'StatusEngine',
-      'resetThresholds',
-      'backend/api/settings/thresholds.php endpointi ve school_thresholds tablosu henüz mevcut değil.'
-    );
+    const res = await window.ApiClient.post('settings/thresholds-reset.php', {});
+    const activeSchoolId = (window.Auth && window.Auth.getCurrentSchoolId && window.Auth.getCurrentSchoolId()) || '';
+    if (activeSchoolId) {
+      delete _serverThresholdsBySchool[activeSchoolId];
+    }
+    return { ...DEFAULT_THRESHOLDS, ...(res?.thresholds || {}) };
   }
 
   /**
@@ -303,6 +332,7 @@
   window.StatusEngine = {
     DEFAULT_THRESHOLDS,
     getThresholds,
+    loadThresholds,
     saveThresholds,
     resetThresholds,
     calculateStatus,

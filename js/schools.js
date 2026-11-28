@@ -143,28 +143,40 @@
     return match;
   }
 
-  async function setActiveAcademicYear() {
-    window.ApiClient.notImplemented(
-      'AcademicYears',
-      'setActiveYear',
-      'backend/api/academic-years/set-active.php endpointi henüz mevcut değil; aktif eğitim yılı veritabanında değiştirilemez.'
-    );
+  async function setActiveAcademicYear(yearId) {
+    const cleanId = String(yearId || '').trim();
+    const res = await window.ApiClient.post('academic-years/set-active.php', { yearId: cleanId });
+    clearViewingYearCache();
+    const schoolId = getActiveSchoolId();
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('academicYearChanged', { detail: { yearId: cleanId, schoolId } }));
+    }
+    return normalizeAcademicYear(res?.academicYear);
   }
 
-  async function createAcademicYear() {
-    window.ApiClient.notImplemented(
-      'AcademicYears',
-      'create',
-      'backend/api/academic-years/create.php endpointi henüz mevcut değil.'
-    );
+  async function createAcademicYear(data = {}) {
+    const payload = {
+      code: String(data.code || '').trim(),
+      label: data.label ? String(data.label).trim() : (data.name ? String(data.name).trim() : ''),
+      startDate: data.startDate ? String(data.startDate).trim() : '',
+      endDate: data.endDate ? String(data.endDate).trim() : '',
+      isCurrent: Boolean(data.isCurrent),
+    };
+    const res = await window.ApiClient.post('academic-years/create.php', payload);
+    clearViewingYearCache();
+    return normalizeAcademicYear(res?.academicYear);
   }
 
-  async function archiveAcademicYear() {
-    window.ApiClient.notImplemented(
-      'AcademicYears',
-      'archive',
-      'backend/api/academic-years/archive.php endpointi henüz mevcut değil.'
-    );
+  async function archiveAcademicYear(yearId, archived = true) {
+    const res = await window.ApiClient.post('academic-years/archive.php', {
+      yearId: String(yearId || '').trim(),
+      archived: Boolean(archived),
+    });
+    clearViewingYearCache();
+    return {
+      ...res,
+      academicYear: normalizeAcademicYear(res?.academicYear),
+    };
   }
 
   function clearViewingYearCache() {
@@ -183,7 +195,7 @@
   };
 
   /* ============================================================
-     2. STAFF SERVICE (Henüz Sunucu Endpointi Mevcut Değil)
+     2. STAFF SERVICE (PHP REST API)
      ============================================================ */
 
   const ROLE_LABELS = {
@@ -192,44 +204,48 @@
     counselor: 'Rehberlik Servisi',
   };
 
-  async function getAllStaff() {
-    window.ApiClient.notImplemented(
-      'Staff',
-      'getAll',
-      'backend/api/staff/index.php endpointi henüz mevcut değil.'
-    );
+  async function getAllStaff(filters = {}) {
+    const query = {};
+    if (filters && typeof filters === 'object') {
+      if (filters.query) query.q = filters.query;
+      if (filters.role) query.role = filters.role;
+      if (filters.status) query.status = filters.status;
+      if (filters.limit) query.limit = filters.limit;
+    }
+    const res = await window.ApiClient.get('staff/index.php', query);
+    return Array.isArray(res?.staff) ? res.staff : [];
   }
 
-  async function getStaffById() {
-    window.ApiClient.notImplemented(
-      'Staff',
-      'getById',
-      'backend/api/staff/index.php endpointi henüz mevcut değil.'
-    );
+  async function getStaffById(id) {
+    if (!id) return null;
+    const res = await window.ApiClient.get('staff/show.php', { id: String(id).trim() });
+    return res?.staff || null;
   }
 
-  async function createStaff() {
-    window.ApiClient.notImplemented(
-      'Staff',
-      'create',
-      'backend/api/staff/create.php endpointi henüz mevcut değil.'
-    );
+  async function createStaff(data = {}) {
+    const safeData = { ...(data || {}) };
+    delete safeData.schoolId;
+    delete safeData.school_id;
+    const res = await window.ApiClient.post('staff/create.php', safeData);
+    return res?.staff || null;
   }
 
-  async function updateStaff() {
-    window.ApiClient.notImplemented(
-      'Staff',
-      'update',
-      'backend/api/staff/update.php endpointi henüz mevcut değil.'
-    );
+  async function updateStaff(id, updates = {}) {
+    const safeUpdates = { ...(updates || {}) };
+    delete safeUpdates.schoolId;
+    delete safeUpdates.school_id;
+    const res = await window.ApiClient.post('staff/update.php', {
+      id: String(id || '').trim(),
+      ...safeUpdates,
+    });
+    return res?.staff || null;
   }
 
-  async function toggleStaffStatus() {
-    window.ApiClient.notImplemented(
-      'Staff',
-      'toggleStatus',
-      'backend/api/staff/toggle-status.php endpointi henüz mevcut değil.'
-    );
+  async function toggleStaffStatus(id, status) {
+    const payload = { id: String(id || '').trim() };
+    if (status) payload.status = status;
+    const res = await window.ApiClient.post('staff/status.php', payload);
+    return res?.staff || res;
   }
 
   window.Staff = {
@@ -500,14 +516,78 @@
   }
 
   /**
-   * Step 3 (Staff): Not supported on backend yet
+   * Step 3 (Staff): Validate and categorize Staff rows against backend API
    */
-  async function validateStaffImport() {
-    window.ApiClient.notImplemented(
-      'Importer',
-      'validateStaffImport',
-      'backend/api/staff/* endpointleri henüz mevcut değil.'
-    );
+  async function validateStaffImport(rows, mapping) {
+    const schoolId = getActiveSchoolId();
+    const existingStaff = await getAllStaff();
+    const existingNameMap = {};
+    existingStaff.forEach(s => {
+      const key = String(s.fullName || s.name || '').trim().toLowerCase();
+      if (key) existingNameMap[key] = s;
+    });
+
+    const validNew = [];
+    const validUpdates = [];
+    const rejected = [];
+    const seenNames = new Set();
+
+    rows.forEach(r => {
+      const rawName = (r[mapping.fullName] || '').trim();
+      const rawBranch = (r[mapping.branch] || '').trim() || 'Genel';
+      let rawRole = (r[mapping.role] || '').trim().toLowerCase();
+      const rawPhone = (r[mapping.phone] || '').trim();
+      const rawEmail = mapping.email ? (r[mapping.email] || '').trim() : '';
+      const rawDutyDay = mapping.dutyDay ? (r[mapping.dutyDay] || '').trim() : '';
+      const rawStatus = (r[mapping.status] || 'aktif').trim().toLowerCase().includes('pasif') ? 'passive' : 'active';
+
+      if (rawRole.includes('müdür') || rawRole.includes('idare') || rawRole.includes('yonetim')) rawRole = 'admin';
+      else if (rawRole.includes('rehber') || rawRole.includes('danışman') || rawRole.includes('psikolog')) rawRole = 'counselor';
+      else rawRole = 'teacher';
+
+      const errors = [];
+      if (!rawName) errors.push('Personel ad soyad eksik.');
+
+      if (rawName) {
+        const lower = rawName.toLowerCase();
+        if (seenNames.has(lower)) {
+          errors.push(`Dosya içinde aynı isimli mükerrer personel (${rawName}).`);
+        } else {
+          seenNames.add(lower);
+        }
+      }
+
+      const item = {
+        _rowIndex: r._originalRowIndex,
+        fullName: rawName,
+        branch: rawBranch,
+        role: rawRole,
+        phone: rawPhone,
+        email: rawEmail,
+        dutyDay: rawDutyDay,
+        status: rawStatus,
+        errors,
+      };
+
+      if (errors.length > 0) {
+        rejected.push(item);
+      } else if (existingNameMap[rawName.toLowerCase()]) {
+        item.id = existingNameMap[rawName.toLowerCase()].id;
+        item.isUpdate = true;
+        validUpdates.push(item);
+      } else {
+        item.isUpdate = false;
+        validNew.push(item);
+      }
+    });
+
+    return {
+      totalRows: rows.length,
+      validNew,
+      validUpdates,
+      rejected,
+      schoolId,
+    };
   }
 
   /**
@@ -565,14 +645,56 @@
   }
 
   /**
-   * Step 6 (Staff): Not supported on backend yet
+   * Step 6 (Staff): Commit Staff Import via PHP Backend API
    */
-  async function commitStaffImport() {
-    window.ApiClient.notImplemented(
-      'Importer',
-      'commitStaffImport',
-      'backend/api/staff/import.php endpointi henüz mevcut değil.'
-    );
+  async function commitStaffImport(validationResult) {
+    const validNew = Array.isArray(validationResult?.validNew) ? validationResult.validNew : [];
+    const validUpdates = Array.isArray(validationResult?.validUpdates) ? validationResult.validUpdates : [];
+    const rejected = Array.isArray(validationResult?.rejected) ? validationResult.rejected : [];
+
+    let insertedCount = 0;
+    let updatedCount = 0;
+    const serverErrors = [];
+
+    if (validNew.length > 0) {
+      const importRes = await window.ApiClient.post('staff/import.php', {
+        staff: validNew.map(item => ({
+          fullName: item.fullName,
+          branch: item.branch,
+          role: item.role,
+          phone: item.phone || '',
+          email: item.email || '',
+          dutyDay: item.dutyDay || '',
+          status: item.status || 'active',
+        })),
+      });
+      insertedCount = Number(importRes?.importedCount || 0);
+      if (Array.isArray(importRes?.errors)) {
+        serverErrors.push(...importRes.errors);
+      }
+    }
+
+    for (const item of validUpdates) {
+      await updateStaff(item.id, {
+        fullName: item.fullName,
+        branch: item.branch,
+        role: item.role,
+        phone: item.phone || '',
+        email: item.email || '',
+        dutyDay: item.dutyDay || '',
+        status: item.status || 'active',
+      });
+      updatedCount += 1;
+    }
+
+    return {
+      success: true,
+      insertedCount,
+      updatedCount,
+      rejectedCount: rejected.length + serverErrors.length,
+      errors: serverErrors,
+      totalProcessed: insertedCount + updatedCount,
+    };
   }
 
   /**

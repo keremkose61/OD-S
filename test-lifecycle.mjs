@@ -129,6 +129,12 @@ global.fetch = async (url, opts = {}) => {
 
   if (p.endsWith('/schools/index.php')) return mockJson(200, { school: dbState.school });
   if (p.endsWith('/academic-years/index.php')) return mockJson(200, { academicYears: dbState.academicYears });
+  if (p.endsWith('/academic-years/set-active.php')) {
+    const target = dbState.academicYears.find(y => y.id === body.yearId);
+    if (!target) return mockJson(404, { error: 'Yok' });
+    dbState.academicYears.forEach(y => { y.isCurrent = y.id === body.yearId ? 1 : 0; });
+    return mockJson(200, { success: true, academicYear: target });
+  }
   if (p.endsWith('/students/create.php')) {
     const stu = { id: 'stu_' + (++seq), schoolId: serverUser.schoolId, academicYearId: body.academicYearId || 'ay_kasif_2627', studentNo: body.studentNo, firstName: body.firstName, lastName: body.lastName, class: body.class, active: 1 };
     dbState.students.push(stu);
@@ -218,13 +224,12 @@ async function runTest() {
   const assert2 = stats2526.records.length === 3;
   console.log(`   [KONTROL 2] 2025-2026 kayıt sayısı (${stats2526.records.length}): ${assert2 ? '✓ GEÇTİ' : '✗ KALDI'}`);
 
-  // ADIM 3: Görünüm yılını 2026-2027'ye çek; DB aktif yıl değiştirme endpointinin NOT_IMPLEMENTED olduğunu doğrula
-  await AcademicYears.selectViewingYear(year2627);
+  // ADIM 3: Aktif eğitim yılını 2026-2027 olarak sunucu API ile değiştir
+  await AcademicYears.setActiveYear(year2627);
   const activeYearId = await AcademicYears.getActiveYearId();
-  let dbSwitchErr = null;
-  try { await AcademicYears.setActiveYear(year2627); } catch (e) { dbSwitchErr = e; }
-  const assert3 = activeYearId === year2627 && dbSwitchErr && dbSwitchErr.code === 'NOT_IMPLEMENTED';
-  console.log(`   [KONTROL 3] Görünüm yılı 2026-2027 ve setActiveYear fail-fast (501): ${assert3 ? '✓ GEÇTİ' : '✗ KALDI'}`);
+  const activeYear = await AcademicYears.getActiveYear();
+  const assert3 = activeYearId === year2627 && activeYear.isCurrent === true;
+  console.log(`   [KONTROL 3] Aktif yıl set-active.php ile 2026-2027 seçildi: ${assert3 ? '✓ GEÇTİ' : '✗ KALDI'}`);
 
   // ADIM 4 & 5: Görünüm testleri için yalnızca test belleğinde kilidi geçici aç
   const prevGate = window.ODIS_RUNTIME_STATUS.dataApiIntegrated;

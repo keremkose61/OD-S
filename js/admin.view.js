@@ -2243,7 +2243,7 @@ window.reviewCancellationAction = async function(recordId, approve) {
     await renderAdminSection('cancellations');
   } catch (err) {
     console.error(err);
-    UI.showToast('İşlem sırasında hata oluştu.', 'error');
+    UI.showToast(err.message || 'İşlem sırasında hata oluştu.', 'error');
   }
 };
 
@@ -2252,6 +2252,9 @@ window.reviewCancellationAction = async function(recordId, approve) {
    ============================================================ */
 async function renderAdminThresholds(container) {
   const schoolId = Auth.getCurrentSchoolId();
+  if (window.StatusEngine && typeof window.StatusEngine.loadThresholds === 'function') {
+    await window.StatusEngine.loadThresholds().catch(() => null);
+  }
   const currentThresholds = window.StatusEngine ? window.StatusEngine.getThresholds(schoolId) : {};
 
   container.innerHTML = `

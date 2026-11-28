@@ -182,6 +182,15 @@ global.fetch = async (url, opts = {}) => {
     rec.cancelReason = body.reason;
     return mockJson(200, { success: true, message: 'İptal edildi.' });
   }
+  if (p.endsWith('/records/request-cancel.php')) {
+    return mockJson(501, { error: 'İptal talep şeması henüz uygulanmadı.', code: 'SCHEMA_MIGRATION_REQUIRED' });
+  }
+  if (p.endsWith('/settings/thresholds.php')) {
+    if ((opts.method || 'GET').toUpperCase() === 'POST') {
+      return mockJson(501, { error: 'school_thresholds tablosu henüz uygulanmadı.', code: 'SCHEMA_MIGRATION_REQUIRED' });
+    }
+    return mockJson(200, { thresholds: {}, isDefault: true, persisted: false, schemaReady: false });
+  }
   if (p.endsWith('/admin-actions/create.php')) {
     const act = { id: 'act_' + (++seq), schoolId: serverUser.schoolId, academicYearId: 'ay_kasif_2627', studentId: body.studentId, actionType: body.actionType, description: body.description, date: body.date, createdBy: serverUser.displayName };
     dbState.actions.push(act);
@@ -272,18 +281,18 @@ async function runPdfSpecTests() {
   assert(StatusEngine.calculateStatus(orange3, [], { referenceDate: now }).level === 'orange', '30 günde 3 kayıt -> 🟠 Turuncu');
   assert(StatusEngine.calculateStatus(Array.from({ length: 6 }, (_, i) => ({ id: 'r' + i, category: 'sac', dateTime: '2026-10-1' + i + 'T08:00:00Z', status: 'active' })), [], { referenceDate: now }).level === 'red', '30 günde 6 kayıt -> 🔴 Kırmızı');
 
-  // KONTROL 3: Dinamik eşikler (calculateStatus custom options + PENDING_BACKEND_SCHEMA persistence)
-  console.log('\n👉 KONTROL 3: Eşikler (saf opsiyon testi + eksik backend API koruması)...');
+  // KONTROL 3: Dinamik eşikler (calculateStatus custom options + eksik şema 501 koruması)
+  console.log('\n👉 KONTROL 3: Eşikler (saf opsiyon testi + şema geçişi öncesi 501 koruması)...');
   const customCalc = StatusEngine.calculateStatus(orange3, [], { referenceDate: now, thresholds: { ...StatusEngine.DEFAULT_THRESHOLDS, redMinDays30: 3 } });
   assert(customCalc.level === 'red', 'StatusEngine.calculateStatus özel eşik parametresi ile kırmızı hesaplar.');
+  await Auth.login('mudur', 'MockStrongPass#2026');
   let saveErr = null;
   try { await StatusEngine.saveThresholds(schoolId, {}); } catch (e) { saveErr = e; }
-  assert(saveErr && saveErr.code === 'NOT_IMPLEMENTED', '[PENDING_BACKEND_SCHEMA] saveThresholds sunucu tablosu öncesi 501 NOT_IMPLEMENTED fırlatır.');
+  assert(saveErr && saveErr.status === 501 && saveErr.code === 'SCHEMA_MIGRATION_REQUIRED', '[PENDING_BACKEND_SCHEMA] saveThresholds şema geçişi öncesi 501 SCHEMA_MIGRATION_REQUIRED fırlatır.');
   deferredCount++;
 
   // KONTROL 4: Çoklu kategori ve son bildirimler (Mock PHP REST API)
   console.log('\n👉 KONTROL 4: Çoklu kategori kaydı ve Kendi Bildirimlerim...');
-  await Auth.login('mudur', 'MockStrongPass#2026');
   const testStudent = (await Students.getAll())[0];
   const batchRecords = await Records.createBatch({ studentId: testStudent.id, categories: ['arma', 'sac'], description: 'Toplu test' });
   assert(batchRecords.length === 2, '2 kategori kaydı API ile oluşturuldu.');
@@ -291,13 +300,13 @@ async function runPdfSpecTests() {
   assert(myRecords.length >= 2, 'Kendi son bildirimleri records/index.php?mine=1 ile okundu.');
 
   // KONTROL 5: İdari iptal + bekleyen talep/onay şema uyarısı
-  console.log('\n👉 KONTROL 5: Soft-delete iptali ve bekleyen iptal talep uç noktaları...');
+  console.log('\n👉 KONTROL 5: Soft-delete iptali ve şema öncesi iptal talep 501 koruması...');
   await Records.cancel(batchRecords[0].id, 'Sehven hatalı giriş');
   const activeAfterCancel = await Records.getAll({ studentId: testStudent.id });
   assert(!activeAfterCancel.some(r => r.id === batchRecords[0].id), 'İptal edilen kayıt aktif listeden çıkarıldı (soft delete).');
   let reqCancelErr = null;
   try { await Records.requestCancellation(batchRecords[1].id, 'Talep'); } catch (e) { reqCancelErr = e; }
-  assert(reqCancelErr && reqCancelErr.code === 'NOT_IMPLEMENTED', '[PENDING_BACKEND_SCHEMA] requestCancellation eksik şema/API nedeniyle 501 NOT_IMPLEMENTED fırlatır.');
+  assert(reqCancelErr && reqCancelErr.status === 501 && reqCancelErr.code === 'SCHEMA_MIGRATION_REQUIRED', '[PENDING_BACKEND_SCHEMA] requestCancellation eksik şema nedeniyle 501 SCHEMA_MIGRATION_REQUIRED fırlatır.');
   deferredCount++;
 
   // KONTROL 6: İdari Değerlendirme Noktası (Checkpoint)

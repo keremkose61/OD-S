@@ -386,37 +386,39 @@ async function main() {
     await Auth.logout();
   });
 
-  // T2-08: Non-existent backend endpoints fail fast with NOT_IMPLEMENTED
-  await runCase('T2-08', 'Var olmayan backend endpointleri tahmin edilmeden NOT_IMPLEMENTED fırlatır', async () => {
-    let fetchCalled = false;
-    mockFetchImpl = async () => { fetchCalled = true; return mockJsonResponse(200, {}); };
+  // T2-08: Client audit write remains 501 NOT_IMPLEMENTED & un-migrated schema 501 fails fast cleanly
+  await runCase('T2-08', 'İstemci Audit.log 501 NOT_IMPLEMENTED ve sunucu 501 SCHEMA_MIGRATION_REQUIRED hata yönetimi', async () => {
+    let auditFetchCalled = false;
+    mockFetchImpl = async () => { auditFetchCalled = true; return mockJsonResponse(200, {}); };
+    let auditErr = null;
+    try { await Audit.log({ action: 'CLIENT_FORGED' }); } catch (e) { auditErr = e; }
+    assert(auditErr && auditErr.code === 'NOT_IMPLEMENTED' && auditErr.status === 501, 'Audit.log 501 NOT_IMPLEMENTED dönmeli');
+    assert(auditFetchCalled === false, 'Audit.log için fetch isteği atılmamalı');
+
+    await loginAs('admin', 'school_kasif');
+    mockFetchImpl = async (url) => {
+      if (url.endsWith('/auth/logout.php')) return mockJsonResponse(200, { success: true });
+      return mockJsonResponse(501, {
+        error: 'Veritabanı şema geçişi bekleniyor.',
+        code: 'SCHEMA_MIGRATION_REQUIRED',
+      });
+    };
     const checks = [
-      () => Staff.getAll(),
       () => Staff.create({ fullName: 'Test' }),
       () => Staff.update('st1', {}),
-      () => Staff.toggleStatus('st1'),
-      () => AcademicYears.create({ code: '2027-2028' }),
-      () => AcademicYears.setActiveYear('ay_1'),
-      () => AcademicYears.archive('ay_1'),
-      () => Importer.validateStaffImport([], {}),
-      () => Importer.commitStaffImport({}),
-      () => Audit.log({ action: 'CLIENT_FORGED' }),
       () => StatusEngine.saveThresholds('school_kasif', {}),
       () => StatusEngine.resetThresholds('school_kasif'),
-      () => Records.update('r1', {}),
       () => Records.requestCancellation('r1', 'neden'),
       () => Records.reviewCancellation('r1', 'approved'),
-      () => Observations.updateStatus('o1', 'verified'),
       () => Observations.cancel('o1', 'neden'),
-      () => AdminActions.update('a1', {}),
       () => AdminActions.cancel('a1', 'neden'),
     ];
     for (const fn of checks) {
       let err = null;
       try { await fn(); } catch (e) { err = e; }
-      assert(err && err.code === 'NOT_IMPLEMENTED' && err.status === 501, `501 NOT_IMPLEMENTED bekleniyordu: ${fn.toString()}`);
+      assert(err && err.code === 'SCHEMA_MIGRATION_REQUIRED' && err.status === 501, `501 SCHEMA_MIGRATION_REQUIRED bekleniyordu: ${fn.toString()}`);
     }
-    assert(fetchCalled === false, 'Olmayan uç noktalara fetch isteği hiç atılmamalı');
+    await Auth.logout();
   });
 
   // T2-09: Students list/search ignore client schoolId
@@ -775,12 +777,12 @@ async function main() {
     }
   });
 
-  // T2-26: Phase 2 runtime security gate stays locked until live DB & missing endpoints finish
+  // T2-26: Phase 2.1 runtime security gate stays locked until DB migration & live E2E tests pass
   await runCase('T2-26', 'ODIS_RUNTIME_STATUS.dataApiIntegrated = false güvenlik kapısı korunur', async () => {
     assert(window.ODIS_RUNTIME_STATUS.dataApiIntegrated === false, 'dataApiIntegrated canlı DB testi öncesi false kalmalı');
     assert(window.ODIS_RUNTIME_STATUS.productionReady === false, 'productionReady false kalmalı');
     assert(Array.isArray(window.ODIS_RUNTIME_STATUS.pendingIndexedDbModules) && window.ODIS_RUNTIME_STATUS.pendingIndexedDbModules.length === 0, 'Domain modülleri IndexedDB listesinden çıkarılmış olmalı');
-    assert(Array.isArray(window.ODIS_RUNTIME_STATUS.pendingBackendEndpoints) && window.ODIS_RUNTIME_STATUS.pendingBackendEndpoints.length >= 6, 'Eksik backend uç noktaları kayıtlı olmalı');
+    assert(Array.isArray(window.ODIS_RUNTIME_STATUS.pendingLiveDeployment) && window.ODIS_RUNTIME_STATUS.pendingLiveDeployment.length >= 2, 'Canlı yayın önkoşulları kayıtlı olmalı');
     await loginAs('admin', 'school_kasif');
     Router.navigate(Router.ROUTES.ADMIN_DASHBOARD);
     assert(appElement.innerHTML.includes('Korumalı Modüller Geçici Olarak Kilitli'), 'Korumalı modül kilit ekranı canlı API fazına kadar aktif kalmalı');

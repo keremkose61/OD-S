@@ -105,43 +105,50 @@ async function cancelOrderRecord(recordId, reason = '') {
 }
 
 /**
- * Teacher cancellation request workflow (not yet available in backend schema/endpoints).
+ * Submit a teacher/admin cancellation request via POST /backend/api/records/request-cancel.php.
  */
-async function requestRecordCancellation() {
-  ApiClient.notImplemented(
-    'Records',
-    'requestCancellation',
-    'backend/api/records/request-cancel.php endpointi ve order_records.status cancellation_requested şema alanı henüz mevcut değil'
-  );
+async function requestRecordCancellation(recordId, reason = '') {
+  return ApiClient.post('records/request-cancel.php', {
+    recordId: String(recordId || '').trim(),
+    reason: String(reason || '').trim(),
+  });
 }
 
 /**
- * Admin cancellation review workflow (not yet available in backend schema/endpoints).
+ * Admin cancellation review workflow via POST /backend/api/records/review-cancel.php.
  */
-async function reviewRecordCancellation() {
-  ApiClient.notImplemented(
-    'Records',
-    'reviewCancellation',
-    'backend/api/records/review-cancel.php endpointi ve onay/ret şema alanları henüz mevcut değil'
-  );
+async function reviewRecordCancellation(recordId, decisionOrApproved, notes = '') {
+  let decision = decisionOrApproved;
+  if (typeof decisionOrApproved === 'boolean') {
+    decision = decisionOrApproved ? 'approved' : 'rejected';
+  }
+  return ApiClient.post('records/review-cancel.php', {
+    recordId: String(recordId || '').trim(),
+    decision: String(decision || '').trim(),
+    notes: String(notes || '').trim(),
+  });
 }
 
 /**
- * Order record update (not yet implemented in backend API).
+ * Update an order record via POST /backend/api/records/update.php.
  */
-async function updateOrderRecord() {
-  ApiClient.notImplemented(
-    'Records',
-    'update',
-    'backend/api/records/update.php endpointi henüz mevcut değil'
-  );
+async function updateOrderRecord(recordId, updates = {}) {
+  const safeUpdates = { ...(updates || {}) };
+  delete safeUpdates.schoolId;
+  delete safeUpdates.school_id;
+  const payload = {
+    recordId: String(recordId || '').trim(),
+    ...safeUpdates,
+  };
+  const res = await ApiClient.post('records/update.php', payload);
+  return res.record;
 }
 
 /**
- * Cancellation request listing is pending backend schema migration.
+ * List pending cancellation requests via GET /backend/api/records/index.php?status=cancellation_requested.
  */
 async function getPendingCancellationRequests() {
-  return [];
+  return getAllOrderRecords({ status: 'cancellation_requested', limit: 200 });
 }
 
 /**
@@ -264,9 +271,22 @@ async function createObservation(data) {
     studentId: data.studentId,
     description: data.description || '',
     source: data.source || 'Öğretmen Gözlemi',
+    category: data.category || '',
+    location: data.location || '',
   };
   const res = await ApiClient.post('observations/create.php', payload);
   return res.observation;
+}
+
+async function getObservationById(observationId) {
+  if (!observationId) return null;
+  const res = await ApiClient.get('observations/show.php', { id: observationId });
+  const obs = res?.observation || null;
+  if (!obs) return null;
+  const isCounselor = typeof Auth !== 'undefined' && typeof Auth.canViewPrivateCounselingNotes === 'function' && Auth.canViewPrivateCounselingNotes();
+  if (isCounselor) return obs;
+  const { counselorNote, ...safeObs } = obs;
+  return safeObs;
 }
 
 async function getAllObservations(filters = {}) {
@@ -296,24 +316,49 @@ async function getRecentObservationsWithStudents(limit = 10) {
   }));
 }
 
-async function updateObservationStatus() {
-  ApiClient.notImplemented(
-    'Observations',
-    'updateStatus',
-    'backend/api/observations/update.php endpointi henüz mevcut değil'
-  );
+async function updateObservationStatus(observationId, statusOrUpdates, extra = {}) {
+  const isCounselor = typeof Auth !== 'undefined' && typeof Auth.canViewPrivateCounselingNotes === 'function' && Auth.canViewPrivateCounselingNotes();
+  const payload = {
+    observationId: String(observationId || '').trim(),
+  };
+
+  if (statusOrUpdates && typeof statusOrUpdates === 'object') {
+    const safeObj = { ...statusOrUpdates };
+    delete safeObj.schoolId;
+    delete safeObj.school_id;
+    Object.assign(payload, safeObj);
+  } else {
+    if (statusOrUpdates) payload.verificationStatus = statusOrUpdates;
+    if (extra && typeof extra === 'object') {
+      const safeExtra = { ...extra };
+      delete safeExtra.schoolId;
+      delete safeExtra.school_id;
+      Object.assign(payload, safeExtra);
+    }
+  }
+
+  if (!isCounselor) {
+    delete payload.counselorNote;
+  }
+
+  const res = await ApiClient.post('observations/update.php', payload);
+  const updated = res?.observation || null;
+  if (!updated) return null;
+  if (isCounselor) return updated;
+  const { counselorNote, ...safeObs } = updated;
+  return safeObs;
 }
 
-async function cancelObservation() {
-  ApiClient.notImplemented(
-    'Observations',
-    'cancel',
-    'backend/api/observations/cancel.php endpointi henüz mevcut değil'
-  );
+async function cancelObservation(observationId, reason = '') {
+  return ApiClient.post('observations/cancel.php', {
+    observationId: String(observationId || '').trim(),
+    reason: String(reason || '').trim(),
+  });
 }
 
 window.Observations = {
   create: createObservation,
+  getById: getObservationById,
   getAll: getAllObservations,
   getRecentWithStudents: getRecentObservationsWithStudents,
   updateStatus: updateObservationStatus,

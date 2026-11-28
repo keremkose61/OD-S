@@ -200,6 +200,13 @@
       throw new ApiError(msg, { status: 429, code: 'RATE_LIMITED', data });
     }
 
+    if (status === 501) {
+      const code = (data && typeof data.code === 'string' && data.code.trim()) ? data.code.trim() : 'NOT_IMPLEMENTED';
+      const msg = extractErrorMessage(data, 'Bu işlem veya veritabanı şeması sunucuda henüz etkin değil.');
+      if (!options.silent) showUserNotification(msg, 'warning');
+      throw new ApiError(msg, { status: 501, code, data });
+    }
+
     if (status >= 500) {
       const msg = extractErrorMessage(data, `Sunucu hatası oluştu (HTTP ${status}).`);
       if (!options.silent) showUserNotification(msg, 'error');

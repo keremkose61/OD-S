@@ -69,22 +69,28 @@ async function getPendingCount() {
 }
 
 /**
- * Explicit fail-fast stubs for unimplemented backend mutation endpoints.
+ * Update an existing admin action via POST /backend/api/admin-actions/update.php.
  */
-async function updateAction() {
-  ApiClient.notImplemented(
-    'AdminActions',
-    'update',
-    'backend/api/admin-actions/update.php endpointi henüz mevcut değil.'
-  );
+async function updateAction(actionId, updates = {}) {
+  const safeUpdates = { ...(updates || {}) };
+  delete safeUpdates.schoolId;
+  delete safeUpdates.school_id;
+  const payload = {
+    actionId: String(actionId || '').trim(),
+    ...safeUpdates,
+  };
+  const res = await ApiClient.post('admin-actions/update.php', payload);
+  return res.action;
 }
 
-async function cancelAction() {
-  ApiClient.notImplemented(
-    'AdminActions',
-    'cancel',
-    'backend/api/admin-actions/cancel.php endpointi henüz mevcut değil.'
-  );
+/**
+ * Cancel an admin action (soft-delete) via POST /backend/api/admin-actions/cancel.php.
+ */
+async function cancelAction(actionId, reason = '') {
+  return ApiClient.post('admin-actions/cancel.php', {
+    actionId: String(actionId || '').trim(),
+    reason: String(reason || '').trim(),
+  });
 }
 
 // Public API

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../src/bootstrap.php';
 require_once __DIR__ . '/../../src/auth.php';
+require_once __DIR__ . '/../../src/schema.php';
 
 require_method('POST');
 require_csrf();
@@ -84,29 +85,56 @@ if (!$isDuplicateConfirmed) {
 }
 
 $id = 'rec_' . bin2hex(random_bytes(16));
+$hasDuplicateReasonCol = odis_column_exists($pdo, 'order_records', 'duplicate_reason');
 
-$insert = $pdo->prepare(
-    "INSERT INTO order_records (id, school_id, academic_year_id, student_id, student_class,
-                                category, description, recorded_at, created_by_id, created_by_name,
-                                is_duplicate_confirmed, status)
-     VALUES (:id, :school_id, :ay_id, :student_id, :class,
-             :category, :description, :recorded_at, :creator_id, :creator_name,
-             :is_dup, 'active')"
-);
+if ($hasDuplicateReasonCol) {
+    $insert = $pdo->prepare(
+        "INSERT INTO order_records (id, school_id, academic_year_id, student_id, student_class,
+                                    category, description, recorded_at, created_by_id, created_by_name,
+                                    is_duplicate_confirmed, duplicate_reason, status)
+         VALUES (:id, :school_id, :ay_id, :student_id, :class,
+                 :category, :description, :recorded_at, :creator_id, :creator_name,
+                 :is_dup, :dup_reason, 'active')"
+    );
 
-$insert->execute([
-    'id'           => $id,
-    'school_id'    => $user['schoolId'],
-    'ay_id'        => $student['academic_year_id'],
-    'student_id'   => $studentId,
-    'class'        => $student['class_name'],
-    'category'     => $category,
-    'description'  => $description,
-    'recorded_at'  => $recordDate,
-    'creator_id'   => $user['id'],
-    'creator_name' => $user['displayName'],
-    'is_dup'       => $isDuplicateConfirmed ? 1 : 0,
-]);
+    $insert->execute([
+        'id'           => $id,
+        'school_id'    => $user['schoolId'],
+        'ay_id'        => $student['academic_year_id'],
+        'student_id'   => $studentId,
+        'class'        => $student['class_name'],
+        'category'     => $category,
+        'description'  => $description,
+        'recorded_at'  => $recordDate,
+        'creator_id'   => $user['id'],
+        'creator_name' => $user['displayName'],
+        'is_dup'       => $isDuplicateConfirmed ? 1 : 0,
+        'dup_reason'   => ($isDuplicateConfirmed && $duplicateReason !== '') ? $duplicateReason : null,
+    ]);
+} else {
+    $insert = $pdo->prepare(
+        "INSERT INTO order_records (id, school_id, academic_year_id, student_id, student_class,
+                                    category, description, recorded_at, created_by_id, created_by_name,
+                                    is_duplicate_confirmed, status)
+         VALUES (:id, :school_id, :ay_id, :student_id, :class,
+                 :category, :description, :recorded_at, :creator_id, :creator_name,
+                 :is_dup, 'active')"
+    );
+
+    $insert->execute([
+        'id'           => $id,
+        'school_id'    => $user['schoolId'],
+        'ay_id'        => $student['academic_year_id'],
+        'student_id'   => $studentId,
+        'class'        => $student['class_name'],
+        'category'     => $category,
+        'description'  => $description,
+        'recorded_at'  => $recordDate,
+        'creator_id'   => $user['id'],
+        'creator_name' => $user['displayName'],
+        'is_dup'       => $isDuplicateConfirmed ? 1 : 0,
+    ]);
+}
 
 $auditAction = $isDuplicateConfirmed ? 'CONFIRM_DUPLICATE_RECORD' : 'CREATE_ORDER_RECORD';
 $auditMessage = "Disiplin/düzen kaydı eklendi: {$student['first_name']} {$student['last_name']} ({$category})";

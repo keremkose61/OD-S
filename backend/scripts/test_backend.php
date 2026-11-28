@@ -143,6 +143,78 @@ it('Eksik ve mükerrer numaralı öğrenciler doğru tespit edilir', function ()
     expectEquals(3, count($errors), '3 hatalı satır raporlanmalı');
 });
 
+require_once __DIR__ . '/../src/schema.php';
+require_once __DIR__ . '/../src/helpers.php';
+
+// ── TEST 6: Aşama 2.1 Şema Algılama (Pre-Migration vs Migrated SQLite) ─────
+echo "\n👉 6. Şema Algılama ve Eksik Şema Koruması (SQLite Bellek İçi)...\n";
+it('odis_table_exists ve odis_has_columns eksik ve tamamlanmış şemayı doğru ayırt eder', function () {
+    $pdo = new PDO('sqlite::memory:');
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    odis_schema_reset_cache();
+
+    $pdo->exec('CREATE TABLE staff (id TEXT PRIMARY KEY, school_id TEXT NOT NULL, name TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);');
+    expectTrue(odis_table_exists($pdo, 'staff'), 'staff tablosu algılanmalı');
+    expectTrue(!odis_table_exists($pdo, 'school_thresholds'), 'school_thresholds henüz olmamalı');
+    expectTrue(!odis_has_columns($pdo, 'staff', ['role', 'phone', 'email', 'duty_day']), 'Genişletilmemiş staff kolonları false dönmeli');
+
+    // Eksik kolonları ve tabloyu ekle
+    $pdo->exec('ALTER TABLE staff ADD COLUMN role TEXT DEFAULT "teacher";');
+    $pdo->exec('ALTER TABLE staff ADD COLUMN phone TEXT;');
+    $pdo->exec('ALTER TABLE staff ADD COLUMN email TEXT;');
+    $pdo->exec('ALTER TABLE staff ADD COLUMN duty_day TEXT;');
+    $pdo->exec('CREATE TABLE school_thresholds (id TEXT PRIMARY KEY, school_id TEXT UNIQUE NOT NULL, green_max_days_30 INTEGER DEFAULT 2);');
+    odis_schema_reset_cache();
+
+    expectTrue(odis_table_exists($pdo, 'school_thresholds'), 'Migration sonrası school_thresholds algılanmalı');
+    expectTrue(odis_has_columns($pdo, 'staff', ['role', 'phone', 'email', 'duty_day']), 'Migration sonrası tüm staff kolonları true dönmeli');
+});
+
+// ── TEST 7: Aşama 2.1 Yardımcı Biçimlendirme ve Doğrulama Fonksiyonları ───────
+echo "\n👉 7. Alan Doğrulama ve Varsayılan Eşik Yardımcıları...\n";
+it('odis_default_thresholds, odis_validate_ymd ve odis_format_staff_row sözleşme uyumu', function () {
+    $defs = odis_default_thresholds();
+    expectEquals(2, $defs['greenMaxDays30'], 'Varsayılan greenMaxDays30 = 2 olmalı');
+    expectEquals(30, $defs['postAdminWindowDays'], 'Varsayılan postAdminWindowDays = 30 olmalı');
+    expectTrue(odis_validate_ymd('2026-11-28'), 'Geçerli tarih true dönmeli');
+    expectTrue(!odis_validate_ymd('2026-02-30'), 'Geçersiz takvim tarihi reddedilmeli');
+
+    $row = odis_format_staff_row([
+        'id'         => 'stf_1',
+        'school_id'  => 'school_kasif',
+        'name'       => 'Selin Rehber',
+        'role_label' => 'Rehberlik Servisi',
+        'active'     => 1,
+        'phone'      => '0555 111 22 33',
+    ], true);
+    expectEquals('counselor', $row['role'], 'Unvandan counselor rolü türetilmeli');
+    expectEquals('active', $row['status'], 'Aktif personel status=active olmalı');
+});
+
+// ── TEST 8: Transaction Atomikliği ve İptal Durum Makinesi (SQLite) ───────────
+echo "\n👉 8. Atomik Transaction Geri Alma ve İptal Durum Makinesi...\n";
+it('Hatalı işlemde transaction rollback tüm değişiklikleri geri alır', function () {
+    $pdo = new PDO('sqlite::memory:');
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $pdo->exec('
+        CREATE TABLE order_records (id TEXT PRIMARY KEY, school_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT "active", cancellation_decision TEXT);
+        CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, entity_id TEXT NOT NULL);
+    ');
+    $pdo->exec("INSERT INTO order_records (id, school_id, status) VALUES ('rec_1', 'school_kasif', 'cancellation_requested')");
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->exec("UPDATE order_records SET status = 'cancelled', cancellation_decision = 'approved' WHERE id = 'rec_1'");
+        throw new RuntimeException('Simüle edilmiş audit yazma hatası');
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+    }
+
+    $row = $pdo->query("SELECT status, cancellation_decision FROM order_records WHERE id = 'rec_1'")->fetch(PDO::FETCH_ASSOC);
+    expectEquals('cancellation_requested', $row['status'], 'Rollback sonrası kayıt durumu değişmemiş olmalı');
+    expectEquals(null, $row['cancellation_decision'], 'Rollback sonrası iptal kararı null kalmalı');
+});
+
 echo "\n============================================================\n";
 echo "                      TEST SONUÇLARI                        \n";
 echo "============================================================\n";

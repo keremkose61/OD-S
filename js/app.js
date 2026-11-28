@@ -11,16 +11,13 @@
 window.ODIS_RUNTIME_STATUS = {
   authBackendReady: true,
   apiClientLoaded: typeof window !== 'undefined' && Boolean(window.ApiClient),
-  dataApiIntegrated: false, // Partial REST migration complete; protected until missing endpoints & live MySQL tests are verified
+  dataApiIntegrated: false, // Must remain false until schema migration & live MySQL E2E tests pass
   productionReady: false,
   pendingIndexedDbModules: [], // All browser IndexedDB runtime reads/writes stripped from domain modules
-  pendingBackendEndpoints: [
-    'backend/api/staff/* (index, create, update, toggle-status, import)',
-    'backend/api/academic-years/* (create, set-active, archive)',
-    'backend/api/settings/thresholds.php',
-    'backend/api/records/* (update, request-cancel, review-cancel)',
-    'backend/api/observations/* (update, cancel)',
-    'backend/api/admin-actions/* (update, cancel)',
+  pendingBackendEndpoints: [], // Phase 2.1 backend endpoints implemented in source; awaiting DB migration & live tests
+  pendingLiveDeployment: [
+    'backend/database/migrations/draft_phase2_schema_extensions.sql (odis_test -> odis)',
+    'Canlı Apache + PHP 8.3 + MySQL 8.4 uçtan uca entegrasyon doğrulaması',
   ],
 };
 
@@ -100,16 +97,16 @@ function renderProtectedModuleLockScreen(user, route) {
             🔒 Korumalı Modüller Geçici Olarak Kilitli (Üretime Hazır Değil)
           </h2>
           <p style="font-size:13px;color:var(--text-secondary);line-height:1.6;margin-bottom:var(--space-sm)">
-            Aşama 1 kimlik doğrulama sertleştirmesi ve Aşama 2 istemci REST API geçişi uygulanmıştır; ancak eksik sunucu uç noktaları, canlı MySQL veritabanı şeması ve uçtan uca entegrasyon testleri tamamlanmadan sistem üretime açılmaz.
+            Aşama 1 kimlik doğrulama sertleştirmesi ve Aşama 2 / 2.1 istemci ile sunucu REST API katmanları kaynak kodda hazırlanmıştır; ancak şema genişletme geçişi (<code>draft_phase2_schema_extensions.sql</code>) ve canlı MySQL uçtan uca testleri tamamlanmadan sistem üretime açılmaz.
           </p>
           <p style="font-size:13px;color:var(--text-secondary);line-height:1.6;margin:0">
-            Mevcut yerel IndexedDB kayıtları güvenlik amacıyla otomatik olarak silinmemiş ve korunmuştur. Eksik backend uç noktaları tamamlanıp canlı doğrulama geçilene kadar bu ekran kilitli kalır.
+            Mevcut yerel IndexedDB kayıtları güvenlik amacıyla otomatik olarak silinmemiş ve korunmuştur. Canlı veritabanı doğrulaması geçilene kadar bu ekran kilitli kalır.
           </p>
         </div>
 
         <div style="font-size:12px;color:var(--text-muted);line-height:1.5">
-          <strong>Bekleyen Sunucu Gereksinimleri:</strong>
-          <code>staff/*</code>, <code>academic-years/write</code>, <code>settings/thresholds.php</code>, iptal/güncelleme uç noktaları ve canlı MySQL entegrasyonu
+          <strong>Canlı Yayın Öncesi Bekleyen Adımlar:</strong>
+          <code>draft_phase2_schema_extensions.sql</code> (<code>odis_test</code> -&gt; <code>odis</code>) ve canlı Apache + PHP + MySQL E2E doğrulaması
         </div>
       </div>
     </div>

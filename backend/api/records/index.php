@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../src/bootstrap.php';
 require_once __DIR__ . '/../../src/auth.php';
+require_once __DIR__ . '/../../src/schema.php';
 
 require_method('GET');
 $user = require_user($pdo);
@@ -21,15 +22,21 @@ $query            = trim((string) ($_GET['q'] ?? ''));
 $mineOnly         = !empty($_GET['mine']) && $_GET['mine'] !== '0' && $_GET['mine'] !== 'false';
 $limit            = min(500, max(1, (int) ($_GET['limit'] ?? 100)));
 
-$sql = 'SELECT r.id, r.school_id AS schoolId, r.academic_year_id AS academicYearId,
+$hasWorkflow = odis_has_columns($pdo, 'order_records', ['duplicate_reason', 'cancellation_decision', 'cancellation_requested_by_name', 'cancellation_requested_at', 'cancellation_decision_notes']);
+$extSelect = $hasWorkflow
+    ? 'r.duplicate_reason AS duplicateReason, r.cancellation_requested_by_name AS cancellationRequestedBy, r.cancellation_requested_at AS cancellationRequestedAt, r.cancellation_decision AS cancellationDecision, r.cancellation_decision_notes AS cancellationDecisionNotes,'
+    : '';
+
+$sql = "SELECT r.id, r.school_id AS schoolId, r.academic_year_id AS academicYearId,
                r.student_id AS studentId, r.student_class AS studentClass, r.category,
                r.description, r.recorded_at AS dateTime, r.created_by_id AS createdById,
                r.created_by_name AS createdBy, r.is_duplicate_confirmed AS isDuplicateConfirmed,
+               {$extSelect}
                r.status, r.cancel_reason AS cancelReason, r.cancelled_at AS cancelledAt,
                s.student_no AS studentNo, s.first_name AS firstName, s.last_name AS lastName
         FROM order_records r
         LEFT JOIN students s ON s.id = r.student_id AND s.school_id = r.school_id
-        WHERE r.school_id = :school_id';
+        WHERE r.school_id = :school_id";
 
 $params = ['school_id' => $user['schoolId']];
 

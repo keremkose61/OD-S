@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../src/bootstrap.php';
 require_once __DIR__ . '/../../src/auth.php';
+require_once __DIR__ . '/../../src/schema.php';
 
 require_method('GET');
 $user = require_user($pdo);
@@ -57,14 +58,19 @@ $actions = $actStmt->fetchAll();
 
 // Gözlemler (Rehberlik notu yalnızca rehber öğretmene iletilir)
 $isCounselor = can_view_counseling_notes($user);
+$obsExtended = odis_has_columns($pdo, 'observations', ['category', 'location', 'status']);
+$obsExtSelect = $obsExtended ? 'category, location, status,' : '';
+$obsNoteSelect = $isCounselor ? 'counselor_note AS counselorNote,' : '';
+$obsWhereStatus = $obsExtended ? " AND status != 'cancelled'" : '';
+
 $obsStmt = $pdo->prepare(
-    'SELECT id, school_id AS schoolId, academic_year_id AS academicYearId, student_id AS studentId,
-            student_class AS studentClass, description, source, verification_status AS verificationStatus,
-            ' . ($isCounselor ? 'counselor_note AS counselorNote,' : 'NULL AS counselorNote,') . '
+    "SELECT id, school_id AS schoolId, academic_year_id AS academicYearId, student_id AS studentId,
+            student_class AS studentClass, {$obsExtSelect} description, source, verification_status AS verificationStatus,
+            {$obsNoteSelect}
             recorded_at AS dateTime, created_by_name AS createdBy
      FROM observations
-     WHERE student_id = :student_id AND school_id = :school_id
-     ORDER BY recorded_at DESC'
+     WHERE student_id = :student_id AND school_id = :school_id{$obsWhereStatus}
+     ORDER BY recorded_at DESC"
 );
 $obsStmt->execute(['student_id' => $studentId, 'school_id' => $user['schoolId']]);
 $observations = $obsStmt->fetchAll();
@@ -72,13 +78,17 @@ $observations = $obsStmt->fetchAll();
 // Destek vakaları (PRIVACY: Yalnızca counselor ve admin erişebilir; özel görüşme notları sadece counselor içindir)
 $cases = [];
 if (in_array($user['role'], ['counselor', 'admin'], true)) {
+    $caseExtended = odis_has_columns($pdo, 'support_cases', ['admin_result_note', 'follow_up_date', 'archived_at', 'counselor_recommendation']);
+    $caseExtSelect = $caseExtended
+        ? 'admin_result_note AS adminResultNote, follow_up_date AS followUpDate, counselor_recommendation AS counselorRecommendation, archived_at AS archivedAt,'
+        : '';
     $caseStmt = $pdo->prepare(
-        'SELECT id, school_id AS schoolId, academic_year_id AS academicYearId, student_id AS studentId,
+        "SELECT id, school_id AS schoolId, academic_year_id AS academicYearId, student_id AS studentId,
                 student_class AS studentClass, title, status, priority, description,
-                referral_source AS referralSource, opened_at AS openedAt, closed_at AS closedAt
+                referral_source AS referralSource, {$caseExtSelect} opened_at AS openedAt, closed_at AS closedAt
          FROM support_cases
          WHERE student_id = :student_id AND school_id = :school_id
-         ORDER BY opened_at DESC'
+         ORDER BY opened_at DESC"
     );
     $caseStmt->execute(['student_id' => $studentId, 'school_id' => $user['schoolId']]);
     $cases = $caseStmt->fetchAll();

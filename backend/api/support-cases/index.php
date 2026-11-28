@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../src/bootstrap.php';
 require_once __DIR__ . '/../../src/auth.php';
+require_once __DIR__ . '/../../src/schema.php';
 
 require_method('GET');
 $user = require_user($pdo);
@@ -14,14 +15,20 @@ $academicYearId = trim((string) ($_GET['academic_year_id'] ?? ''));
 $studentId      = trim((string) ($_GET['student_id'] ?? ''));
 $status         = trim((string) ($_GET['status'] ?? ''));
 
-$sql = 'SELECT c.id, c.school_id AS schoolId, c.academic_year_id AS academicYearId,
+$hasExtended = odis_has_columns($pdo, 'support_cases', ['admin_result_note', 'follow_up_date', 'archived_at', 'counselor_recommendation']);
+$extSelect = $hasExtended
+    ? 'c.admin_result_note AS adminResultNote, c.follow_up_date AS followUpDate, c.counselor_recommendation AS counselorRecommendation, c.archived_at AS archivedAt,'
+    : '';
+
+$sql = "SELECT c.id, c.school_id AS schoolId, c.academic_year_id AS academicYearId,
                c.student_id AS studentId, c.student_class AS studentClass, c.title,
                c.status, c.priority, c.description, c.referral_source AS referralSource,
+               {$extSelect}
                c.opened_at AS openedAt, c.closed_at AS closedAt,
                s.student_no AS studentNo, s.first_name AS firstName, s.last_name AS lastName
         FROM support_cases c
         LEFT JOIN students s ON s.id = c.student_id AND s.school_id = c.school_id
-        WHERE c.school_id = :school_id';
+        WHERE c.school_id = :school_id";
 
 $params = ['school_id' => $user['schoolId']];
 
