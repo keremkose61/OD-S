@@ -10,14 +10,17 @@
 
 window.ODIS_RUNTIME_STATUS = {
   authBackendReady: true,
-  dataApiIntegrated: false, // Domain modules still depend on local IndexedDB
+  apiClientLoaded: typeof window !== 'undefined' && Boolean(window.ApiClient),
+  dataApiIntegrated: false, // Partial REST migration complete; protected until missing endpoints & live MySQL tests are verified
   productionReady: false,
-  pendingIndexedDbModules: [
-    'js/students.js',
-    'js/records.js',
-    'js/schools.js',
-    'js/admin-actions.js',
-    'js/dashboard.js',
+  pendingIndexedDbModules: [], // All browser IndexedDB runtime reads/writes stripped from domain modules
+  pendingBackendEndpoints: [
+    'backend/api/staff/* (index, create, update, toggle-status, import)',
+    'backend/api/academic-years/* (create, set-active, archive)',
+    'backend/api/settings/thresholds.php',
+    'backend/api/records/* (update, request-cancel, review-cancel)',
+    'backend/api/observations/* (update, cancel)',
+    'backend/api/admin-actions/* (update, cancel)',
   ],
 };
 
@@ -97,16 +100,16 @@ function renderProtectedModuleLockScreen(user, route) {
             🔒 Korumalı Modüller Geçici Olarak Kilitli (Üretime Hazır Değil)
           </h2>
           <p style="font-size:13px;color:var(--text-secondary);line-height:1.6;margin-bottom:var(--space-sm)">
-            Aşama 1 kapsamında sunucu tabanlı kimlik doğrulama ve rol yetki kontrolleri aktif edilmiştir. Ancak öğrenci, okul düzeni, gözlem ve rehberlik destek veri modülleri henüz PHP/MySQL REST API uç noktalarına taşınmamıştır ve hâlâ tarayıcı içi <strong>IndexedDB</strong> kullanmaktadır.
+            Aşama 1 kimlik doğrulama sertleştirmesi ve Aşama 2 istemci REST API geçişi uygulanmıştır; ancak eksik sunucu uç noktaları, canlı MySQL veritabanı şeması ve uçtan uca entegrasyon testleri tamamlanmadan sistem üretime açılmaz.
           </p>
           <p style="font-size:13px;color:var(--text-secondary);line-height:1.6;margin:0">
-            Henüz API'ye taşınmamış yerel verilerin gerçek okul verisi gibi sunulmasını önlemek için korumalı veri ekranları geçici olarak kilitlenmiştir. Mevcut yerel IndexedDB kayıtları silinmemiştir ve korunmaktadır.
+            Mevcut yerel IndexedDB kayıtları güvenlik amacıyla otomatik olarak silinmemiş ve korunmuştur. Eksik backend uç noktaları tamamlanıp canlı doğrulama geçilene kadar bu ekran kilitli kalır.
           </p>
         </div>
 
         <div style="font-size:12px;color:var(--text-muted);line-height:1.5">
-          <strong>API Entegrasyonu Bekleyen Modüller:</strong>
-          <code>students.js</code>, <code>records.js</code>, <code>schools.js</code>, <code>admin-actions.js</code>, <code>dashboard.js</code>
+          <strong>Bekleyen Sunucu Gereksinimleri:</strong>
+          <code>staff/*</code>, <code>academic-years/write</code>, <code>settings/thresholds.php</code>, iptal/güncelleme uç noktaları ve canlı MySQL entegrasyonu
         </div>
       </div>
     </div>

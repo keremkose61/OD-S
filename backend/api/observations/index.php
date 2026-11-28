@@ -7,8 +7,11 @@ require_once __DIR__ . '/../../src/auth.php';
 require_method('GET');
 $user = require_user($pdo);
 
-$studentId = trim((string) ($_GET['student_id'] ?? ''));
-$isCounselor = can_view_counseling_notes($user);
+$studentId          = trim((string) ($_GET['student_id'] ?? ''));
+$academicYearId     = trim((string) ($_GET['academic_year_id'] ?? ''));
+$verificationStatus = trim((string) ($_GET['verification_status'] ?? ''));
+$limit              = min(200, max(1, (int) ($_GET['limit'] ?? 50)));
+$isCounselor        = can_view_counseling_notes($user);
 
 $sql = 'SELECT o.id, o.school_id AS schoolId, o.academic_year_id AS academicYearId,
                o.student_id AS studentId, o.student_class AS studentClass, o.description,
@@ -22,12 +25,22 @@ $sql = 'SELECT o.id, o.school_id AS schoolId, o.academic_year_id AS academicYear
 
 $params = ['school_id' => $user['schoolId']];
 
+if ($academicYearId !== '' && $academicYearId !== 'all') {
+    $sql .= ' AND o.academic_year_id = :academic_year_id';
+    $params['academic_year_id'] = $academicYearId;
+}
+
 if ($studentId !== '') {
     $sql .= ' AND o.student_id = :student_id';
     $params['student_id'] = $studentId;
 }
 
-$sql .= ' ORDER BY o.recorded_at DESC LIMIT 50';
+if ($verificationStatus !== '' && $verificationStatus !== 'all') {
+    $sql .= ' AND o.verification_status = :verification_status';
+    $params['verification_status'] = $verificationStatus;
+}
+
+$sql .= ' ORDER BY o.recorded_at DESC LIMIT ' . $limit;
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);

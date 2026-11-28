@@ -39,10 +39,10 @@ $id = 'obs_' . bin2hex(random_bytes(16));
 $now = date('Y-m-d H:i:s');
 
 $insert = $pdo->prepare(
-    'INSERT INTO observations (id, school_id, academic_year_id, student_id, student_class,
+    "INSERT INTO observations (id, school_id, academic_year_id, student_id, student_class,
                                description, source, verification_status, recorded_at, created_by_id, created_by_name)
      VALUES (:id, :school_id, :ay_id, :student_id, :class,
-             :description, :source, "reported", :recorded_at, :creator_id, :creator_name)'
+             :description, :source, 'reported', :recorded_at, :creator_id, :creator_name)"
 );
 
 $insert->execute([

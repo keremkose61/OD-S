@@ -1,45 +1,87 @@
 /* ========================================
-   ODİS v3 — Dashboard Module
-   Multi-school executive metrics across Discipline Order, Observations, and Guidance Referrals.
+   ODİS v3 — Dashboard Module (PHP REST API)
+   Executive metrics served strictly by backend API endpoints.
+   Zero IndexedDB fallback.
    ======================================== */
 
 /**
- * Load all executive dashboard stats for current school and active academic year.
+ * Load dashboard stats for current authenticated school and optional academic year.
+ * Admin and Counselor use GET /backend/api/reports/index.php; Teachers only fetch permitted summaries.
  */
-async function loadDashboardStats(schoolId = Auth.getCurrentSchoolId(), academicYearId) {
-  if (!academicYearId && window.AcademicYears) {
-    academicYearId = await window.AcademicYears.getActiveYearId(schoolId);
+async function loadDashboardStats(_ignoredSchoolId, academicYearId = '') {
+  let targetYearId = academicYearId;
+  if (!targetYearId && typeof window !== 'undefined' && window.AcademicYears) {
+    try {
+      targetYearId = await window.AcademicYears.getActiveYearId();
+    } catch {
+      targetYearId = '';
+    }
   }
 
-  const [todayOrderCount, repeatOrderCount, activeSupportCases, allObservations] = await Promise.all([
-    Records.getTodayCount(schoolId),
-    Records.getRepeatCount(schoolId),
-    SupportCases.getActiveWithStudents(schoolId),
-    Observations.getAll({ schoolId }),
+  const canAccessReports = typeof Auth !== 'undefined' && typeof Auth.hasRole === 'function'
+    ? (Auth.hasRole('admin') || Auth.hasRole('counselor'))
+    : false;
+
+  if (canAccessReports) {
+    const query = {};
+    if (targetYearId && targetYearId !== 'all') {
+      query.academic_year_id = targetYearId;
+    }
+
+    const report = await ApiClient.get('reports/index.php', query);
+    const summary = report?.summary || {};
+
+    return {
+      todayOrderCount: Number(summary.todayOrderCount ?? 0),
+      repeatOrderCount: Number(summary.repeatOrderStudentCount ?? 0),
+      activeSupportCount: Number(summary.activeSupportCases ?? 0),
+      totalObservations: Number(summary.totalObservations ?? 0),
+      totalStudents: Number(summary.totalStudents ?? 0),
+      totalOrderRecords: Number(summary.totalOrderRecords ?? 0),
+      categories: Array.isArray(report?.categories) ? report.categories : [],
+      classes: Array.isArray(report?.classes) ? report.classes : [],
+      cases: Array.isArray(report?.cases) ? report.cases : [],
+      trend: Array.isArray(report?.trend) ? report.trend : [],
+      academicYearId: summary.academicYearId ?? (targetYearId || null),
+    };
+  }
+
+  const [todayOrderCount, repeatOrderCount, allObservations] = await Promise.all([
+    Records.getTodayCount(),
+    Records.getRepeatCount(),
+    Observations.getAll({ academicYearId: targetYearId }),
   ]);
 
   return {
     todayOrderCount,
     repeatOrderCount,
-    activeSupportCount: activeSupportCases.length,
+    activeSupportCount: null,
     totalObservations: allObservations.length,
-    academicYearId,
+    totalStudents: null,
+    totalOrderRecords: null,
+    categories: [],
+    classes: [],
+    cases: [],
+    trend: [],
+    academicYearId: targetYearId || null,
   };
 }
 
 /**
- * Get filtered records for the dashboard table.
+ * Get filtered records for the dashboard table via backend API.
  */
 async function getFilteredRecords(filters = {}) {
-  const schoolId = filters.schoolId || Auth.getCurrentSchoolId();
-  return Records.getRecentWithStudents(50, { ...filters, schoolId });
+  const safeFilters = { ...(filters || {}) };
+  delete safeFilters.schoolId;
+  delete safeFilters.school_id;
+  return Records.getRecentWithStudents(50, safeFilters);
 }
 
 /**
- * Get active guidance and support list with student data.
+ * Get active guidance and support list with student data via backend API.
  */
-async function getActiveSupportList(schoolId = Auth.getCurrentSchoolId()) {
-  return SupportCases.getActiveWithStudents(schoolId);
+async function getActiveSupportList() {
+  return SupportCases.getActiveWithStudents();
 }
 
 // Public API

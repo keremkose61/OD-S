@@ -1,107 +1,87 @@
 /* ========================================
-   ODİS v3 — Modular Data Services
-   - Records (Düzen Modülü + Aynı Gün Tekrar Kontrolü)
-   - Observations (Gözlem Modülü)
-   - SupportCases (Destek / Rehberlik Modülü)
-   All services are multi-school scoped (schoolId)
+   ODİS — Order Records, Observations & Support Cases (Backend REST API Integration)
+   All operations run strictly through PHP REST API endpoints via ApiClient.
+   Zero IndexedDB reads/writes or fallback.
    ======================================== */
+
+function mapStudentFields(row) {
+  if (!row) return null;
+  if (row.student) return row.student;
+  if (!row.firstName && !row.lastName && !row.studentNo) return null;
+  return {
+    id: row.studentId,
+    schoolId: row.schoolId,
+    studentNo: row.studentNo || '',
+    firstName: row.firstName || '',
+    lastName: row.lastName || '',
+    class: row.studentClass || '',
+  };
+}
 
 /* ============================================================
    1. DÜZEN MODÜLÜ (Okul Kuralı & Kılık-Kıyafet Kayıtları)
    ============================================================ */
 
 /**
- * Check if there is already an order record for the same student, same category, today.
- * Returns the matching duplicate record if found, or null.
- * Ignores cancelled records.
+ * Preview check for same-day duplicate order records via backend API.
+ * Authoritative enforcement also occurs on POST /backend/api/records/create.php (HTTP 409).
  */
-async function checkSameDayDuplicate(studentId, category, schoolId = Auth.getCurrentSchoolId()) {
-  const records = await Database.getByIndex(Database.STORES.ORDER_RECORDS, 'studentId', studentId);
-  return records.find(r =>
-    (!schoolId || r.schoolId === schoolId) &&
-    r.status !== 'cancelled' &&
-    r.category === category &&
-    UI.isToday(r.dateTime)
-  ) || null;
+async function checkSameDayDuplicate(studentId, category) {
+  if (!studentId || !category) return null;
+  const res = await ApiClient.get('records/index.php', {
+    student_id: studentId,
+    category,
+    status: 'active',
+    limit: 50,
+  });
+  const records = Array.isArray(res?.records) ? res.records : [];
+  return records.find(r => typeof UI !== 'undefined' && UI.isToday ? UI.isToday(r.dateTime) : false) || null;
 }
 
 /**
- * Check multiple categories for same-day duplicates.
- * Returns array of { category, existingRecord }.
+ * Check multiple categories for same-day duplicates via backend API.
  */
-async function checkMultiDuplicates(studentId, categories = [], schoolId = Auth.getCurrentSchoolId()) {
-  const records = await Database.getByIndex(Database.STORES.ORDER_RECORDS, 'studentId', studentId);
+async function checkMultiDuplicates(studentId, categories = []) {
+  if (!studentId || !Array.isArray(categories) || categories.length === 0) return [];
+  const res = await ApiClient.get('records/index.php', {
+    student_id: studentId,
+    status: 'active',
+    limit: 100,
+  });
+  const records = Array.isArray(res?.records) ? res.records : [];
   const duplicates = [];
 
   for (const cat of categories) {
     const existing = records.find(r =>
-      (!schoolId || r.schoolId === schoolId) &&
-      r.status !== 'cancelled' &&
       r.category === cat &&
-      UI.isToday(r.dateTime)
+      (typeof UI !== 'undefined' && UI.isToday ? UI.isToday(r.dateTime) : false)
     );
     if (existing) {
       duplicates.push({ category: cat, record: existing });
     }
   }
-
   return duplicates;
 }
 
 /**
- * Create a new order record.
+ * Create a new order record via POST /backend/api/records/create.php.
+ * Server enforces school isolation, category validation, and duplicate detection (409).
  */
 async function createOrderRecord(data) {
-  const schoolId = data.schoolId || Auth.getCurrentSchoolId();
-  let academicYearId = data.academicYearId;
-  if (!academicYearId && window.AcademicYears) {
-    academicYearId = await window.AcademicYears.getActiveYearId(schoolId);
-  }
-  let studentClass = data.studentClass || '';
-  if (!studentClass && data.studentId && window.Students) {
-    try {
-      const s = await window.Students.getById(data.studentId);
-      if (s) studentClass = s.class;
-    } catch {
-      // Ignore
-    }
-  }
-
-  const record = {
-    id: data.id || SeedData.generateId(),
-    schoolId,
-    academicYearId: academicYearId || 'current',
+  const payload = {
     studentId: data.studentId,
-    studentClass: studentClass || '',
     category: data.category,
     description: data.description || '',
-    dateTime: data.dateTime || new Date().toISOString(),
-    createdBy: data.createdBy || Auth.getDisplayName(),
+    dateTime: data.dateTime || '',
     isDuplicateConfirmed: Boolean(data.isDuplicateConfirmed),
     duplicateReason: data.duplicateReason || '',
-    status: data.status || 'active', // 'active' | 'cancellation_requested' | 'cancelled'
-    cancellationRequest: data.cancellationRequest || null,
-    cancellationApproval: data.cancellationApproval || null,
   };
-
-  await Database.put(Database.STORES.ORDER_RECORDS, record);
-
-  if (window.Audit) {
-    const action = record.isDuplicateConfirmed ? 'CONFIRM_DUPLICATE_RECORD' : 'CREATE_ORDER_RECORD';
-    await window.Audit.log({
-      action,
-      entityType: 'order_record',
-      entityId: record.id,
-      details: `${record.createdBy} tarafından ${SeedData.CATEGORY_LABELS[record.category] || record.category} kaydı oluşturuldu.${record.isDuplicateConfirmed ? ' (Aynı gün tekrarı onaylandı)' : ''}`,
-      schoolId,
-    });
-  }
-
-  return record;
+  const res = await ApiClient.post('records/create.php', payload);
+  return res.record;
 }
 
 /**
- * Batch create order records for multi-category selection (PDF Sayfa 5: Bir işlemde birden fazla kategori seçebilir)
+ * Create multiple category records sequentially via backend API.
  */
 async function createBatchOrderRecords(data) {
   const categories = Array.isArray(data.categories) ? data.categories : [data.category];
@@ -114,258 +94,152 @@ async function createBatchOrderRecords(data) {
     });
     results.push(rec);
   }
-
   return results;
 }
 
 /**
- * Request cancellation for an incorrect record (PDF Sayfa 5 & 10: Hatalı Kayıt Bildir)
+ * Direct admin cancellation (soft-delete) via POST /backend/api/records/cancel.php.
  */
-async function requestRecordCancellation(recordId, reason, requestedBy = Auth.getDisplayName()) {
-  const record = await Database.get(Database.STORES.ORDER_RECORDS, recordId);
-  if (!record || !Auth.getCurrentSchoolId() || record.schoolId !== Auth.getCurrentSchoolId()) {
-    throw new Error('Kayıt bulunamadı veya bu okul için erişim yetkiniz yok.');
-  }
-
-  record.status = 'cancellation_requested';
-  record.cancellationRequest = {
-    requestedBy,
-    requestedAt: new Date().toISOString(),
-    reason: String(reason || '').trim(),
-  };
-
-  await Database.put(Database.STORES.ORDER_RECORDS, record);
-
-  if (window.Audit) {
-    await window.Audit.log({
-      action: 'REQUEST_RECORD_CANCELLATION',
-      entityType: 'order_record',
-      entityId: recordId,
-      details: `${requestedBy} tarafından hatalı kayıt bildirimi yapıldı. Gerekçe: ${reason}`,
-      schoolId: record.schoolId,
-    });
-  }
-
-  return record;
+async function cancelOrderRecord(recordId, reason = '') {
+  return ApiClient.post('records/cancel.php', { recordId, reason });
 }
 
 /**
- * Review cancellation request by Admin (PDF Sayfa 10: İdare değerlendirir -> İptal Edilmiş durumuna alınır)
- * Fiziksel silinmez, izlenebilir kalır.
+ * Teacher cancellation request workflow (not yet available in backend schema/endpoints).
  */
-async function reviewRecordCancellation(recordId, approve, notes = '', adminName = Auth.getDisplayName()) {
-  const record = await Database.get(Database.STORES.ORDER_RECORDS, recordId);
-  if (!record || !Auth.getCurrentSchoolId() || record.schoolId !== Auth.getCurrentSchoolId()) {
-    throw new Error('Kayıt bulunamadı veya bu okul için erişim yetkiniz yok.');
-  }
-
-  const decision = approve ? 'approved' : 'rejected';
-  record.status = approve ? 'cancelled' : 'active';
-  record.cancellationApproval = {
-    approvedBy: adminName,
-    approvedAt: new Date().toISOString(),
-    decision,
-    notes: String(notes || '').trim(),
-  };
-
-  await Database.put(Database.STORES.ORDER_RECORDS, record);
-
-  if (window.Audit) {
-    await window.Audit.log({
-      action: approve ? 'APPROVE_RECORD_CANCELLATION' : 'REJECT_RECORD_CANCELLATION',
-      entityType: 'order_record',
-      entityId: recordId,
-      details: `${adminName} tarafından hatalı kayıt talebi ${approve ? 'ONAYLANDI (Kayıt iptal edildi)' : 'REDDEDİLDİ'}. Gerekçe: ${notes}`,
-      schoolId: record.schoolId,
-    });
-  }
-
-  return record;
-}
-
-/**
- * Get all pending cancellation requests for a school
- */
-async function getPendingCancellationRequests(schoolId = Auth.getCurrentSchoolId()) {
-  const all = await Database.getAll(Database.STORES.ORDER_RECORDS);
-  return all
-    .filter(r => (!schoolId || r.schoolId === schoolId) && r.status === 'cancellation_requested')
-    .sort((a, b) => new Date(b.cancellationRequest?.requestedAt || b.dateTime) - new Date(a.cancellationRequest?.requestedAt || a.dateTime));
-}
-
-/**
- * Get records created by a specific teacher / user (PDF Sayfa 5: Kendi son bildirimlerini görebilir)
- */
-async function getMyOrderRecords(userName = Auth.getDisplayName(), schoolId = Auth.getCurrentSchoolId(), limit = 20) {
-  const all = await Database.getAll(Database.STORES.ORDER_RECORDS);
-  const my = all.filter(r =>
-    (!schoolId || r.schoolId === schoolId) &&
-    (r.createdBy === userName || (Auth.getCurrentUser() && r.createdBy === Auth.getCurrentUser().username))
+async function requestRecordCancellation() {
+  ApiClient.notImplemented(
+    'Records',
+    'requestCancellation',
+    'backend/api/records/request-cancel.php endpointi ve order_records.status cancellation_requested şema alanı henüz mevcut değil'
   );
-  my.sort((a, b) => new Date(b.dateTime) - new Date(a.dateTime));
-  return my.slice(0, limit);
 }
 
 /**
- * Get all order records with multi-criteria filtering for current school.
+ * Admin cancellation review workflow (not yet available in backend schema/endpoints).
+ */
+async function reviewRecordCancellation() {
+  ApiClient.notImplemented(
+    'Records',
+    'reviewCancellation',
+    'backend/api/records/review-cancel.php endpointi ve onay/ret şema alanları henüz mevcut değil'
+  );
+}
+
+/**
+ * Order record update (not yet implemented in backend API).
+ */
+async function updateOrderRecord() {
+  ApiClient.notImplemented(
+    'Records',
+    'update',
+    'backend/api/records/update.php endpointi henüz mevcut değil'
+  );
+}
+
+/**
+ * Cancellation request listing is pending backend schema migration.
+ */
+async function getPendingCancellationRequests() {
+  return [];
+}
+
+/**
+ * Get records created by the currently authenticated user.
+ */
+async function getMyOrderRecords(_ignoredUserName, _ignoredSchoolId, limit = 20) {
+  const res = await ApiClient.get('records/index.php', {
+    mine: 1,
+    limit,
+  });
+  return Array.isArray(res?.records) ? res.records : [];
+}
+
+/**
+ * Query order records with server-side multi-criteria filtering.
  */
 async function getAllOrderRecords(filters = {}) {
-  const schoolId = filters.schoolId || Auth.getCurrentSchoolId();
-  let records = await Database.getAll(Database.STORES.ORDER_RECORDS);
+  const query = {
+    limit: filters.limit || 500,
+  };
 
-  // 1. School isolation
-  records = records.filter(r => !schoolId || r.schoolId === schoolId);
+  if (filters.includeCancelled) query.include_cancelled = 1;
+  if (filters.status) query.status = filters.status;
+  if (filters.academicYearId && filters.academicYearId !== 'all') query.academic_year_id = filters.academicYearId;
+  if (filters.studentId) query.student_id = filters.studentId;
+  if (filters.category && filters.category !== 'all') query.category = filters.category;
+  if (filters.createdBy && filters.createdBy !== 'all') query.created_by = filters.createdBy;
+  if (filters.class && filters.class !== 'all') query.class = filters.class;
+  if (filters.dateFrom) query.date_from = filters.dateFrom;
+  if (filters.dateTo) query.date_to = filters.dateTo;
+  if (filters.repeatCondition === 'repeat_only') query.repeat_only = 1;
+  if (filters.query) query.q = filters.query;
 
-  // Status filtering (soft-deleted / cancelled filter)
-  if (!filters.includeCancelled) {
-    records = records.filter(r => r.status !== 'cancelled');
-  }
-  if (filters.status) {
-    records = records.filter(r => r.status === filters.status);
-  }
-  if (filters.cancellationPendingOnly) {
-    records = records.filter(r => r.status === 'cancellation_requested');
-  }
-
-  // 1b. Academic Year filter
-  if (filters.academicYearId && filters.academicYearId !== 'all') {
-    records = records.filter(r => r.academicYearId === filters.academicYearId);
-  }
-
-  // 2. Student ID filter
-  if (filters.studentId) {
-    records = records.filter(r => r.studentId === filters.studentId);
-  }
-
-  // 3. Category filter
-  if (filters.category && filters.category !== 'all') {
-    records = records.filter(r => r.category === filters.category);
-  }
-
-  // 4. Staff / Teacher filter
-  if (filters.createdBy && filters.createdBy !== 'all') {
-    records = records.filter(r => r.createdBy === filters.createdBy);
-  }
-
-  // 5. Date filters
-  if (filters.dateFrom) {
-    const from = new Date(filters.dateFrom);
-    from.setHours(0, 0, 0, 0);
-    records = records.filter(r => new Date(r.dateTime) >= from);
-  }
-
-  if (filters.dateTo) {
-    const to = new Date(filters.dateTo);
-    to.setHours(23, 59, 59, 999);
-    records = records.filter(r => new Date(r.dateTime) <= to);
-  }
-
-  // 6. Repeat condition filter
-  if (filters.repeatCondition === 'repeat_only') {
-    records = records.filter(r => r.isDuplicateConfirmed);
-  }
-
-  // 7. Student details / Class / Search query
-  if (filters.query || (filters.class && filters.class !== 'all')) {
-    const students = await Students.getAll(schoolId);
-    const studentMap = {};
-    students.forEach(s => studentMap[s.id] = s);
-
-    if (filters.class && filters.class !== 'all') {
-      records = records.filter(r => {
-        const s = studentMap[r.studentId];
-        return s && s.class === filters.class;
-      });
-    }
-
-    if (filters.query) {
-      const q = filters.query.toLowerCase().trim();
-      records = records.filter(r => {
-        const s = studentMap[r.studentId];
-        if (!s) return false;
-        return s.firstName.toLowerCase().includes(q) ||
-          s.lastName.toLowerCase().includes(q) ||
-          s.studentNo.includes(q) ||
-          (r.description && r.description.toLowerCase().includes(q));
-      });
-    }
-  }
-
-  records.sort((a, b) => new Date(b.dateTime) - new Date(a.dateTime));
-  return records;
+  const res = await ApiClient.get('records/index.php', query);
+  return Array.isArray(res?.records) ? res.records : [];
 }
 
-async function getStudentOrderRecords(studentId, schoolId = Auth.getCurrentSchoolId()) {
-  if (!schoolId) return [];
-  const records = await Database.getByIndex(Database.STORES.ORDER_RECORDS, 'studentId', studentId);
-  const scopedRecords = records.filter(record => record.schoolId === schoolId);
-  scopedRecords.sort((a, b) => new Date(b.dateTime) - new Date(a.dateTime));
-  return scopedRecords;
+async function getStudentOrderRecords(studentId) {
+  if (!studentId) return [];
+  const res = await ApiClient.get('records/index.php', {
+    student_id: studentId,
+    include_cancelled: 1,
+    limit: 200,
+  });
+  return Array.isArray(res?.records) ? res.records : [];
 }
 
-async function getTodayOrderCount(schoolId = Auth.getCurrentSchoolId()) {
-  const all = await Database.getAll(Database.STORES.ORDER_RECORDS);
-  return all.filter(r => (!schoolId || r.schoolId === schoolId) && UI.isToday(r.dateTime)).length;
+async function getTodayOrderCount(_ignoredSchoolId, academicYearId = '') {
+  const records = await getAllOrderRecords({ academicYearId, status: 'active' });
+  return records.filter(r => typeof UI !== 'undefined' && UI.isToday ? UI.isToday(r.dateTime) : false).length;
 }
 
-async function getRepeatOrderStudentCount(schoolId = Auth.getCurrentSchoolId()) {
-  const all = await Database.getAll(Database.STORES.ORDER_RECORDS);
-  const schoolRecords = all.filter(r => !schoolId || r.schoolId === schoolId);
+async function getRepeatOrderStudentCount(_ignoredSchoolId, academicYearId = '') {
+  const records = await getAllOrderRecords({ academicYearId, status: 'active' });
   const countMap = {};
-  schoolRecords.forEach(r => {
+  records.forEach(r => {
     countMap[r.studentId] = (countMap[r.studentId] || 0) + 1;
   });
   return Object.values(countMap).filter(c => c > 1).length;
 }
 
 async function getRecentOrderRecordsWithStudents(limit = 10, filters = {}) {
-  const schoolId = filters.schoolId || Auth.getCurrentSchoolId();
-  const records = await getAllOrderRecords({ ...filters, schoolId });
-  const students = await Students.getAll(schoolId);
-  const studentMap = {};
-  students.forEach(s => studentMap[s.id] = s);
-
+  const records = await getAllOrderRecords({ ...filters, limit });
   return records.slice(0, limit).map(r => ({
     ...r,
-    student: studentMap[r.studentId] || null,
+    student: mapStudentFields(r),
   }));
 }
 
-async function getRecordsByClass(schoolId = Auth.getCurrentSchoolId()) {
-  const records = await Database.getAll(Database.STORES.ORDER_RECORDS);
-  const schoolRecords = records.filter(r => !schoolId || r.schoolId === schoolId);
-  const students = await Students.getAll(schoolId);
-  const studentMap = {};
-  students.forEach(s => studentMap[s.id] = s);
-
+async function getRecordsByClass(_ignoredSchoolId, academicYearId = '') {
+  const records = await getAllOrderRecords({ academicYearId, status: 'active' });
   const byClass = {};
-  schoolRecords.forEach(r => {
-    const student = studentMap[r.studentId];
-    if (student) {
-      byClass[student.class] = (byClass[student.class] || 0) + 1;
+  records.forEach(r => {
+    if (r.studentClass) {
+      byClass[r.studentClass] = (byClass[r.studentClass] || 0) + 1;
     }
   });
-
   return byClass;
 }
 
-async function getRecordsByCategory(schoolId = Auth.getCurrentSchoolId()) {
-  const records = await Database.getAll(Database.STORES.ORDER_RECORDS);
-  const schoolRecords = records.filter(r => !schoolId || r.schoolId === schoolId);
+async function getRecordsByCategory(_ignoredSchoolId, academicYearId = '') {
+  const records = await getAllOrderRecords({ academicYearId, status: 'active' });
   const byCategory = {};
-  SeedData.CATEGORIES.forEach(c => byCategory[c] = 0);
-  schoolRecords.forEach(r => {
-    if (byCategory[r.category] !== undefined) {
-      byCategory[r.category]++;
-    }
+  if (typeof SeedData !== 'undefined' && Array.isArray(SeedData.CATEGORIES)) {
+    SeedData.CATEGORIES.forEach(c => { byCategory[c] = 0; });
+  }
+  records.forEach(r => {
+    if (byCategory[r.category] === undefined) byCategory[r.category] = 0;
+    byCategory[r.category]++;
   });
   return byCategory;
 }
 
-// Düzen Modülü Export
 window.Records = {
   create: createOrderRecord,
   createBatch: createBatchOrderRecords,
+  update: updateOrderRecord,
+  cancel: cancelOrderRecord,
   checkSameDayDuplicate,
   checkMultiDuplicates,
   requestCancellation: requestRecordCancellation,
@@ -386,93 +260,56 @@ window.Records = {
    ============================================================ */
 
 async function createObservation(data) {
-  const schoolId = data.schoolId || Auth.getCurrentSchoolId();
-  const academicYearId = data.academicYearId || (window.AcademicYears ? await window.AcademicYears.getActiveYearId(schoolId) : 'ay_kasif_2627');
-  const observation = {
-    id: SeedData.generateId(),
-    schoolId,
-    academicYearId,
+  const payload = {
     studentId: data.studentId,
-    category: data.category,
     description: data.description || '',
-    source: data.source,
-    verificationStatus: data.verificationStatus || 'reported',
-    location: data.location || '',
-    dateTime: data.dateTime || new Date().toISOString(),
-    createdBy: data.createdBy || Auth.getDisplayName(),
+    source: data.source || 'Öğretmen Gözlemi',
   };
-
-  await Database.put(Database.STORES.OBSERVATIONS, observation);
-
-  if (window.Audit) {
-    await window.Audit.log({
-      action: 'CREATE_OBSERVATION',
-      entityType: 'observation',
-      entityId: observation.id,
-      details: `${observation.createdBy} tarafından gözlem bildirimi yapıldı. Durum: ${observation.verificationStatus}`,
-      schoolId,
-    });
-  }
-
-  return observation;
+  const res = await ApiClient.post('observations/create.php', payload);
+  return res.observation;
 }
 
 async function getAllObservations(filters = {}) {
-  const schoolId = filters.schoolId || Auth.getCurrentSchoolId();
-  let observations = await Database.getAll(Database.STORES.OBSERVATIONS);
+  const query = {
+    limit: filters.limit || 200,
+  };
+  if (filters.academicYearId && filters.academicYearId !== 'all') query.academic_year_id = filters.academicYearId;
+  if (filters.studentId) query.student_id = filters.studentId;
+  if (filters.verificationStatus) query.verification_status = filters.verificationStatus;
 
-  observations = observations.filter(o => !schoolId || o.schoolId === schoolId);
+  const res = await ApiClient.get('observations/index.php', query);
+  const observations = Array.isArray(res?.observations) ? res.observations : [];
 
-  if (filters.academicYearId && filters.academicYearId !== 'all') {
-    observations = observations.filter(o => o.academicYearId === filters.academicYearId);
-  }
-
-  if (filters.studentId) {
-    observations = observations.filter(o => o.studentId === filters.studentId);
-  }
-
-  if (filters.category) {
-    observations = observations.filter(o => o.category === filters.category);
-  }
-
-  if (filters.verificationStatus) {
-    observations = observations.filter(o => o.verificationStatus === filters.verificationStatus);
-  }
-
-  observations.sort((a, b) => new Date(b.dateTime) - new Date(a.dateTime));
-  return observations;
+  const isCounselor = typeof Auth !== 'undefined' && typeof Auth.canViewPrivateCounselingNotes === 'function' && Auth.canViewPrivateCounselingNotes();
+  return observations.map(o => {
+    if (isCounselor) return o;
+    const { counselorNote, ...safeObs } = o;
+    return safeObs;
+  });
 }
 
-async function getRecentObservationsWithStudents(limit = 10, schoolId = Auth.getCurrentSchoolId()) {
-  const observations = await getAllObservations({ schoolId });
-  const students = await Students.getAll(schoolId);
-  const studentMap = {};
-  students.forEach(s => studentMap[s.id] = s);
-
+async function getRecentObservationsWithStudents(limit = 10) {
+  const observations = await getAllObservations({ limit });
   return observations.slice(0, limit).map(o => ({
     ...o,
-    student: studentMap[o.studentId] || null,
+    student: mapStudentFields(o),
   }));
 }
 
-async function updateObservationStatus(id, newStatus) {
-  const obs = await Database.get(Database.STORES.OBSERVATIONS, id);
-  if (!obs) throw new Error('Gözlem kaydı bulunamadı.');
+async function updateObservationStatus() {
+  ApiClient.notImplemented(
+    'Observations',
+    'updateStatus',
+    'backend/api/observations/update.php endpointi henüz mevcut değil'
+  );
+}
 
-  obs.verificationStatus = newStatus;
-  await Database.put(Database.STORES.OBSERVATIONS, obs);
-
-  if (window.Audit) {
-    await window.Audit.log({
-      action: 'UPDATE_OBSERVATION_STATUS',
-      entityType: 'observation',
-      entityId: id,
-      details: `Gözlem doğrulama durumu '${newStatus}' olarak güncellendi.`,
-      schoolId: obs.schoolId,
-    });
-  }
-
-  return obs;
+async function cancelObservation() {
+  ApiClient.notImplemented(
+    'Observations',
+    'cancel',
+    'backend/api/observations/cancel.php endpointi henüz mevcut değil'
+  );
 }
 
 window.Observations = {
@@ -481,123 +318,78 @@ window.Observations = {
   getRecentWithStudents: getRecentObservationsWithStudents,
   updateStatus: updateObservationStatus,
   updateVerification: updateObservationStatus,
+  cancel: cancelObservation,
 };
 
 /* ============================================================
-   3. DESTEK / REHBERLİK MODÜLÜ (Disiplin Sevk Takip & İdari Bildirim)
+   3. DESTEK / REHBERLİK MODÜLÜ (KVKK Çift Katmanlı Gizlilik)
    ============================================================ */
 
 async function createSupportCase(data) {
-  const schoolId = data.schoolId || Auth.getCurrentSchoolId();
-  const academicYearId = data.academicYearId || (window.AcademicYears ? await window.AcademicYears.getActiveYearId(schoolId) : 'ay_kasif_2627');
-  const supportCase = {
-    id: SeedData.generateId(),
-    schoolId,
-    academicYearId,
+  const payload = {
     studentId: data.studentId,
-    observationId: data.observationId || null,
-    status: data.status || 'new',
-    title: data.title || 'Rehberlik Değerlendirmesi',
-    notes: data.notes || '',
-    assignedTo: data.assignedTo || Auth.getDisplayName(),
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    title: data.title || 'Rehberlik Değerlendirme Süreci',
+    description: data.description || data.notes || '',
+    priority: data.priority || 'medium',
+    referralSource: data.referralSource || 'İdare Sevk',
   };
-
-  await Database.put(Database.STORES.SUPPORT_CASES, supportCase);
-
-  if (window.Audit) {
-    await window.Audit.log({
-      action: 'CREATE_SUPPORT_CASE',
-      entityType: 'support_case',
-      entityId: supportCase.id,
-      details: `Rehberlik destek süreci başlatıldı: ${supportCase.title}`,
-      schoolId,
-    });
-  }
-
-  return supportCase;
+  const res = await ApiClient.post('support-cases/create.php', payload);
+  return res.case;
 }
 
 async function getAllSupportCases(filters = {}) {
-  const schoolId = typeof filters === 'string' ? filters : (filters.schoolId || Auth.getCurrentSchoolId());
-  const academicYearId = typeof filters === 'object' ? filters.academicYearId : undefined;
-  let cases = await Database.getAll(Database.STORES.SUPPORT_CASES);
-  cases = cases.filter(c => !schoolId || c.schoolId === schoolId);
-  if (academicYearId && academicYearId !== 'all') {
-    cases = cases.filter(c => c.academicYearId === academicYearId);
+  const query = {};
+  if (typeof filters === 'object' && filters !== null) {
+    if (filters.academicYearId && filters.academicYearId !== 'all') query.academic_year_id = filters.academicYearId;
+    if (filters.studentId) query.student_id = filters.studentId;
+    if (filters.status && filters.status !== 'all') query.status = filters.status;
   }
-  cases.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
-  // Private counseling notes are only included in counselor-facing results.
-  if (!Auth.canViewPrivateCounselingNotes()) {
-    cases = cases.map(({ privateNotes, ...safeCase }) => safeCase);
-  }
-  return cases;
+
+  const res = await ApiClient.get('support-cases/index.php', query);
+  const cases = Array.isArray(res?.cases) ? res.cases : [];
+
+  // Defense-in-depth client strip; authoritative filtering occurs on PHP backend
+  const isCounselor = typeof Auth !== 'undefined' && typeof Auth.canViewPrivateCounselingNotes === 'function' && Auth.canViewPrivateCounselingNotes();
+  return cases.map(c => {
+    if (isCounselor) return c;
+    const { privateSessionNotes, privateNotes, ...safeCase } = c;
+    return safeCase;
+  });
 }
 
-async function getActiveSupportCasesWithStudents(schoolId = Auth.getCurrentSchoolId()) {
-  const cases = await getAllSupportCases(schoolId);
-  const activeCases = cases.filter(c => c.status !== 'closed' && c.status !== 'unconfirmed');
-  const students = await Students.getAll(schoolId);
-  const studentMap = {};
-  students.forEach(s => studentMap[s.id] = s);
-
-  return activeCases.map(c => ({
-    ...c,
-    student: studentMap[c.studentId] || null,
-  }));
+async function getActiveSupportCasesWithStudents() {
+  const cases = await getAllSupportCases({});
+  return cases
+    .filter(c => c.status !== 'closed' && c.status !== 'resolved')
+    .map(c => ({
+      ...c,
+      student: mapStudentFields(c),
+    }));
 }
 
 async function updateSupportCaseStatus(id, newStatus, newNotes = '', options = {}) {
-  let sc = await Database.get(Database.STORES.SUPPORT_CASES, id);
-  if (!sc || !Auth.getCurrentSchoolId() || sc.schoolId !== Auth.getCurrentSchoolId()) {
-    throw new Error('Destek vakası bulunamadı veya bu okul için erişim yetkiniz yok.');
-  }
+  const isCounselor = typeof Auth !== 'undefined' && typeof Auth.canViewPrivateCounselingNotes === 'function' && Auth.canViewPrivateCounselingNotes();
+  const statusMap = {
+    new: 'open',
+    active: 'in_progress',
+    follow_up: 'in_progress',
+  };
+  const normalizedStatus = statusMap[newStatus] || newStatus;
 
-  sc.status = newStatus;
-  if (typeof newNotes === 'string' && newNotes) {
-    if (options.adminResultNote) {
-      sc.privateNotes = (sc.privateNotes ? sc.privateNotes + '\n\n' : '') + `[${new Date().toLocaleDateString('tr-TR')}]: ${newNotes}`;
-      sc.notes = (sc.notes ? sc.notes + '\n\n' : '') + `[${new Date().toLocaleDateString('tr-TR')} - İdari Geri Bildirim]: ${options.adminResultNote}`;
-    } else {
-      sc.notes = (sc.notes ? sc.notes + '\n\n' : '') + `[${new Date().toLocaleDateString('tr-TR')} - İdari Geri Bildirim]: ${newNotes}`;
-    }
-  }
-  if (options.privateNotes || options.privateNote) {
-    const pNote = options.privateNotes || options.privateNote;
-    sc.privateNotes = (sc.privateNotes ? sc.privateNotes + '\n\n' : '') + `[${new Date().toLocaleDateString('tr-TR')}]: ${pNote}`;
-  }
-  if (options.adminResultNote) {
-    sc.adminResultNote = options.adminResultNote;
-  }
-  if (options.followUpDate) {
-    sc.followUpDate = options.followUpDate;
-  }
-  if (options.recommendation) {
-    sc.counselorRecommendation = options.recommendation;
-  }
-  sc.updatedAt = new Date().toISOString();
+  const rawPrivateNote = options.privateNotes || options.privateNote || (isCounselor ? newNotes : '');
+  const payload = {
+    caseId: id,
+    status: normalizedStatus,
+    adminResultNote: options.adminResultNote || (!isCounselor && newNotes ? newNotes : ''),
+    privateNote: isCounselor ? (rawPrivateNote || '') : '',
+    followUpDate: options.followUpDate || '',
+  };
 
-  await Database.put(Database.STORES.SUPPORT_CASES, sc);
+  return ApiClient.post('support-cases/update.php', payload);
+}
 
-  if (!Auth.canViewPrivateCounselingNotes()) {
-    const { privateNotes, ...safeCase } = sc;
-    sc = safeCase;
-  }
-
-  if (window.Audit) {
-    // PDF Sayfa 10: Rehberlik özel notunun içeriği audit kaydına kopyalanmaz.
-    const auditDetails = `Rehberlik sevk süreci durumu güncellendi: ${newStatus}.${options.adminResultNote ? ` İdareye Sonuç Notu: ${options.adminResultNote}` : ''}`;
-    await window.Audit.log({
-      action: 'UPDATE_SUPPORT_STATUS',
-      entityType: 'support_case',
-      entityId: id,
-      details: auditDetails,
-      schoolId: sc.schoolId,
-    });
-  }
-
-  return sc;
+async function archiveSupportCase(id, adminResultNote = '') {
+  return updateSupportCaseStatus(id, 'closed', '', { adminResultNote });
 }
 
 window.SupportCases = {
@@ -605,4 +397,5 @@ window.SupportCases = {
   getAll: getAllSupportCases,
   getActiveWithStudents: getActiveSupportCasesWithStudents,
   updateStatus: updateSupportCaseStatus,
+  archive: archiveSupportCase,
 };

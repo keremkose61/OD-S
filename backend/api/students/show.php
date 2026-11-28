@@ -69,17 +69,40 @@ $obsStmt = $pdo->prepare(
 $obsStmt->execute(['student_id' => $studentId, 'school_id' => $user['schoolId']]);
 $observations = $obsStmt->fetchAll();
 
-// Destek vakaları
-$caseStmt = $pdo->prepare(
-    'SELECT id, school_id AS schoolId, academic_year_id AS academicYearId, student_id AS studentId,
-            student_class AS studentClass, title, status, priority, description,
-            referral_source AS referralSource, opened_at AS openedAt, closed_at AS closedAt
-     FROM support_cases
-     WHERE student_id = :student_id AND school_id = :school_id
-     ORDER BY opened_at DESC'
-);
-$caseStmt->execute(['student_id' => $studentId, 'school_id' => $user['schoolId']]);
-$cases = $caseStmt->fetchAll();
+// Destek vakaları (PRIVACY: Yalnızca counselor ve admin erişebilir; özel görüşme notları sadece counselor içindir)
+$cases = [];
+if (in_array($user['role'], ['counselor', 'admin'], true)) {
+    $caseStmt = $pdo->prepare(
+        'SELECT id, school_id AS schoolId, academic_year_id AS academicYearId, student_id AS studentId,
+                student_class AS studentClass, title, status, priority, description,
+                referral_source AS referralSource, opened_at AS openedAt, closed_at AS closedAt
+         FROM support_cases
+         WHERE student_id = :student_id AND school_id = :school_id
+         ORDER BY opened_at DESC'
+    );
+    $caseStmt->execute(['student_id' => $studentId, 'school_id' => $user['schoolId']]);
+    $cases = $caseStmt->fetchAll();
+
+    if ($isCounselor && !empty($cases)) {
+        $caseIds = array_column($cases, 'id');
+        $placeholders = implode(',', array_fill(0, count($caseIds), '?'));
+        $notesStmt = $pdo->prepare(
+            "SELECT case_id, id, note, session_date, created_at
+             FROM counseling_session_notes
+             WHERE school_id = ? AND case_id IN ($placeholders)
+             ORDER BY session_date DESC"
+        );
+        $notesStmt->execute(array_merge([$user['schoolId']], $caseIds));
+        $notesMap = [];
+        foreach ($notesStmt->fetchAll() as $n) {
+            $notesMap[$n['case_id']][] = $n;
+        }
+        foreach ($cases as &$c) {
+            $c['privateSessionNotes'] = $notesMap[$c['id']] ?? [];
+        }
+        unset($c);
+    }
+}
 
 json_response([
     'student'      => $student,

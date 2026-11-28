@@ -9,7 +9,10 @@ $user = require_user($pdo);
 // Yalnızca rehberlik ve idare destek süreçlerini listeleyebilir
 require_role($user, ['counselor', 'admin']);
 
-$isCounselor = can_view_counseling_notes($user);
+$isCounselor    = can_view_counseling_notes($user);
+$academicYearId = trim((string) ($_GET['academic_year_id'] ?? ''));
+$studentId      = trim((string) ($_GET['student_id'] ?? ''));
+$status         = trim((string) ($_GET['status'] ?? ''));
 
 $sql = 'SELECT c.id, c.school_id AS schoolId, c.academic_year_id AS academicYearId,
                c.student_id AS studentId, c.student_class AS studentClass, c.title,
@@ -18,11 +21,29 @@ $sql = 'SELECT c.id, c.school_id AS schoolId, c.academic_year_id AS academicYear
                s.student_no AS studentNo, s.first_name AS firstName, s.last_name AS lastName
         FROM support_cases c
         LEFT JOIN students s ON s.id = c.student_id AND s.school_id = c.school_id
-        WHERE c.school_id = :school_id
-        ORDER BY c.opened_at DESC';
+        WHERE c.school_id = :school_id';
+
+$params = ['school_id' => $user['schoolId']];
+
+if ($academicYearId !== '' && $academicYearId !== 'all') {
+    $sql .= ' AND c.academic_year_id = :academic_year_id';
+    $params['academic_year_id'] = $academicYearId;
+}
+
+if ($studentId !== '') {
+    $sql .= ' AND c.student_id = :student_id';
+    $params['student_id'] = $studentId;
+}
+
+if ($status !== '' && $status !== 'all') {
+    $sql .= ' AND c.status = :status';
+    $params['status'] = $status;
+}
+
+$sql .= ' ORDER BY c.opened_at DESC';
 
 $stmt = $pdo->prepare($sql);
-$stmt->execute(['school_id' => $user['schoolId']]);
+$stmt->execute($params);
 $cases = $stmt->fetchAll();
 
 // YALNIZCA REHBERLİK: Gizli görüşme notlarını bağla

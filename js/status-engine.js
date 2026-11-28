@@ -24,51 +24,33 @@
     postAdminWindowDays: 30,   // İdari işlem sonrası izleme penceresi (gün)
   };
 
-  const THRESHOLDS_STORAGE_KEY_PREFIX = 'odis_thresholds_';
-
   /**
-   * Okula ait eşik ayarlarını getirir (Özelleştirilmemişse varsayılan döner)
+   * Okul eşik ayarlarını döndürür (sunucu tablosu eklenene kadar sistem varsayılanları kullanılır; localStorage okunmaz)
    */
-  function getThresholds(schoolId = (window.Auth && window.Auth.getCurrentSchoolId()) || 'default') {
-    try {
-      const raw = localStorage.getItem(`${THRESHOLDS_STORAGE_KEY_PREFIX}${schoolId}`);
-      if (raw) {
-        return { ...DEFAULT_THRESHOLDS, ...JSON.parse(raw) };
-      }
-    } catch (e) {
-      console.warn('[StatusEngine] Eşik okuma hatası:', e);
-    }
+  function getThresholds(_ignoredSchoolId) {
     return { ...DEFAULT_THRESHOLDS };
   }
 
   /**
-   * Okula ait eşik ayarlarını günceller
+   * Okula ait eşik ayarlarını güncelleme isteği (henüz sunucu endpointi ve school_thresholds tablosu mevcut değil)
    */
-  async function saveThresholds(schoolId, newThresholds) {
-    const sId = schoolId || (window.Auth && window.Auth.getCurrentSchoolId()) || 'default';
-    const merged = { ...DEFAULT_THRESHOLDS, ...newThresholds };
-    localStorage.setItem(`${THRESHOLDS_STORAGE_KEY_PREFIX}${sId}`, JSON.stringify(merged));
-
-    if (window.Audit) {
-      await window.Audit.log({
-        action: 'UPDATE_THRESHOLDS',
-        entityType: 'settings',
-        entityId: sId,
-        details: `ODİS tekrar analiz eşik değerleri güncellendi.`,
-        schoolId: sId,
-      });
-    }
-
-    return merged;
+  async function saveThresholds() {
+    window.ApiClient.notImplemented(
+      'StatusEngine',
+      'saveThresholds',
+      'backend/api/settings/thresholds.php endpointi ve school_thresholds tablosu henüz mevcut değil.'
+    );
   }
 
   /**
-   * Eşik ayarlarını fabrika ayarlarına sıfırlar
+   * Eşik ayarlarını fabrika ayarlarına sıfırlama isteği (henüz sunucu endpointi mevcut değil)
    */
-  function resetThresholds(schoolId) {
-    const sId = schoolId || (window.Auth && window.Auth.getCurrentSchoolId()) || 'default';
-    localStorage.removeItem(`${THRESHOLDS_STORAGE_KEY_PREFIX}${sId}`);
-    return { ...DEFAULT_THRESHOLDS };
+  async function resetThresholds() {
+    window.ApiClient.notImplemented(
+      'StatusEngine',
+      'resetThresholds',
+      'backend/api/settings/thresholds.php endpointi ve school_thresholds tablosu henüz mevcut değil.'
+    );
   }
 
   /**

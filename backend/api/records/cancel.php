@@ -31,9 +31,9 @@ if (!$record) {
 
 // Soft delete — kayıt fiziksel olarak silinmez, durumu 'cancelled' yapılır
 $update = $pdo->prepare(
-    'UPDATE order_records
-     SET status = "cancelled", cancel_reason = :reason, cancelled_by_id = :canceller_id, cancelled_at = CURRENT_TIMESTAMP
-     WHERE id = :id AND school_id = :school_id'
+    "UPDATE order_records
+     SET status = 'cancelled', cancel_reason = :reason, cancelled_by_id = :canceller_id, cancelled_at = CURRENT_TIMESTAMP
+     WHERE id = :id AND school_id = :school_id"
 );
 $update->execute([
     'reason'       => $reason,

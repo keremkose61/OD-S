@@ -55,7 +55,11 @@ const Icons = {
 let toastContainer = null;
 
 function initToasts() {
-  if (document.getElementById('toast-container')) return;
+  const existing = document.getElementById('toast-container');
+  if (existing) {
+    toastContainer = existing;
+    return;
+  }
   toastContainer = document.createElement('div');
   toastContainer.id = 'toast-container';
   toastContainer.className = 'toast-container';

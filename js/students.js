@@ -1,184 +1,172 @@
 /* ========================================
-   ODİS v2 / v3 — Students Module
-   Multi-school scoped student operations and search.
+   ODİS — Students Module (Backend REST API Integration)
+   All student reads, searches, filtering, and mutations go strictly
+   through PHP REST endpoints (/backend/api/students/*).
+   Zero IndexedDB reads/writes or fallback.
    ======================================== */
 
-/**
- * Get all students for the active school.
- */
-async function getAllStudents(schoolId = Auth.getCurrentSchoolId()) {
-  const all = await Database.getAll(Database.STORES.STUDENTS);
-  return all.filter(s => !schoolId || s.schoolId === schoolId);
+let _recentStudentsBySchool = {};
+
+function stripClientSchoolId(payload) {
+  if (!payload || typeof payload !== 'object') return {};
+  const { schoolId, school_id, ...safePayload } = payload;
+  return safePayload;
 }
 
 /**
- * Get a student by ID.
+ * Get all active students for the authenticated user's school (server-scoped).
  */
-async function getStudentById(id, schoolId = Auth.getCurrentSchoolId()) {
-  const student = await Database.get(Database.STORES.STUDENTS, id);
-  // Fail closed: a missing school context must never expose cross-school data.
-  if (!student || !schoolId || student.schoolId !== schoolId) return null;
-  return student;
+async function getAllStudents(_ignoredSchoolId, academicYearId = '') {
+  const query = {};
+  if (academicYearId && academicYearId !== 'all') {
+    query.academic_year_id = academicYearId;
+  }
+  const res = await ApiClient.get('students/index.php', query);
+  return Array.isArray(res?.students) ? res.students : [];
 }
 
 /**
- * Get a student by student number within a school.
+ * Get a student by ID from backend API.
+ * Returns null if 404 (not found or cross-school); rethrows all other API/network errors.
  */
-async function getStudentByNo(studentNo, schoolId = Auth.getCurrentSchoolId()) {
-  const all = await getAllStudents(schoolId);
-  return all.find(s => s.studentNo === String(studentNo).trim()) || null;
+async function getStudentById(id) {
+  if (!id) return null;
+  try {
+    const res = await ApiClient.get('students/show.php', { id }, { silent: true });
+    return res?.student || null;
+  } catch (err) {
+    if (err && err.status === 404) {
+      return null;
+    }
+    throw err;
+  }
 }
 
 /**
- * Search students by query (matches student number, first name, last name).
+ * Get a student by exact student number via backend search endpoint.
  */
-async function searchStudents(query, classFilter = '', schoolId = Auth.getCurrentSchoolId()) {
-  const all = await getAllStudents(schoolId);
-  const q = (query || '').toLowerCase().trim();
-
-  return all.filter(s => {
-    const sNo = String(s.studentNo || '').toLowerCase();
-    const fName = String(s.firstName || '').toLowerCase();
-    const lName = String(s.lastName || '').toLowerCase();
-    const fullName = `${fName} ${lName}`.trim();
-
-    const matchesQuery = !q ||
-      sNo.includes(q) ||
-      fName.includes(q) ||
-      lName.includes(q) ||
-      fullName.includes(q);
-
-    const matchesClass = !classFilter || s.class === classFilter;
-
-    return matchesQuery && matchesClass;
-  });
+async function getStudentByNo(studentNo, _ignoredSchoolId, academicYearId = '') {
+  const cleanNo = String(studentNo || '').trim();
+  if (!cleanNo) return null;
+  const students = await searchStudents(cleanNo, '', _ignoredSchoolId, academicYearId);
+  return students.find(s => String(s.studentNo) === cleanNo) || null;
 }
 
 /**
- * Get all unique classes sorted for the current school.
+ * Search and filter students strictly via backend API.
  */
-async function getClasses(schoolId = Auth.getCurrentSchoolId()) {
-  const students = await getAllStudents(schoolId);
-  const classes = [...new Set(students.map(s => s.class))];
+async function searchStudents(query = '', classFilter = '', _ignoredSchoolId, academicYearId = '') {
+  const params = {};
+  if (query && String(query).trim() !== '') params.q = String(query).trim();
+  if (classFilter && classFilter !== 'all') params.class = classFilter;
+  if (academicYearId && academicYearId !== 'all') params.academic_year_id = academicYearId;
+
+  const res = await ApiClient.get('students/index.php', params);
+  return Array.isArray(res?.students) ? res.students : [];
+}
+
+/**
+ * Get unique sorted class names from backend student list.
+ */
+async function getClasses(_ignoredSchoolId, academicYearId = '') {
+  const students = await getAllStudents(null, academicYearId);
+  const classes = [...new Set(students.map(s => s.class).filter(Boolean))];
   return classes.sort();
 }
 
 /**
- * Create a new student single-entry.
+ * Create a new student via POST /backend/api/students/create.php.
+ * Never sends client-supplied school_id as trusted scope.
  */
 async function createStudent(data) {
-  const schoolId = data.schoolId || Auth.getCurrentSchoolId();
-  let academicYearId = data.academicYearId;
-  if (!academicYearId && window.AcademicYears) {
-    academicYearId = await window.AcademicYears.getActiveYearId(schoolId);
-  }
-
-  // Check unique studentNo within this school
-  const existing = await getStudentByNo(data.studentNo, schoolId);
-  if (existing) {
-    throw new Error(`Bu okulda ${data.studentNo} numaralı öğrenci zaten kayıtlı (${existing.firstName} ${existing.lastName}).`);
-  }
-
-  const student = {
-    id: data.id || SeedData.generateId(),
-    schoolId,
-    academicYearId: academicYearId || 'current',
-    studentNo: String(data.studentNo).trim(),
-    firstName: data.firstName.trim(),
-    lastName: data.lastName.trim(),
-    class: data.class.trim().toUpperCase(),
-    avatarColor: SeedData.getAvatarColor(`${data.firstName} ${data.lastName}`),
-    createdAt: data.createdAt || new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+  const safeData = stripClientSchoolId(data);
+  const payload = {
+    studentNo: String(safeData.studentNo || '').trim(),
+    firstName: String(safeData.firstName || '').trim(),
+    lastName: String(safeData.lastName || '').trim(),
+    class: String(safeData.class || safeData.className || '').trim().toUpperCase(),
+    academicYearId: safeData.academicYearId ? String(safeData.academicYearId).trim() : '',
+    gender: safeData.gender || '',
+    birthDate: safeData.birthDate || '',
+    avatarColor: safeData.avatarColor || (typeof SeedData !== 'undefined' ? SeedData.getAvatarColor(`${safeData.firstName} ${safeData.lastName}`) : '#2563eb'),
   };
 
-  await Database.put(Database.STORES.STUDENTS, student);
-
-  if (window.Audit) {
-    await window.Audit.log({
-      action: 'CREATE_STUDENT',
-      entityType: 'student',
-      entityId: student.id,
-      details: `${student.studentNo} — ${student.firstName} ${student.lastName} (${student.class}) öğrencisi eklendi.`,
-      schoolId,
-    });
-  }
-
-  return student;
+  const res = await ApiClient.post('students/create.php', payload);
+  return res.student;
 }
 
 /**
- * Update student info.
+ * Update student info via POST /backend/api/students/update.php.
+ * school_id is immutable on the backend and stripped from client payload.
  */
 async function updateStudent(id, updates) {
-  const existing = await getStudentById(id);
-  if (!existing) throw new Error('Öğrenci bulunamadı.');
-
-  const updated = {
-    ...existing,
-    ...updates,
-    // A client-side update must not be able to move a student to another school.
-    id: existing.id,
-    schoolId: existing.schoolId,
-    updatedAt: new Date().toISOString(),
+  const safeUpdates = stripClientSchoolId(updates);
+  const payload = {
+    id,
+    ...safeUpdates,
   };
-
-  await Database.put(Database.STORES.STUDENTS, updated);
-
-  if (window.Audit) {
-    await window.Audit.log({
-      action: 'UPDATE_STUDENT',
-      entityType: 'student',
-      entityId: id,
-      details: `${updated.studentNo} — ${updated.firstName} ${updated.lastName} bilgileri güncellendi.`,
-      schoolId: updated.schoolId,
-    });
+  if (payload.class) {
+    payload.class = String(payload.class).trim().toUpperCase();
   }
-
-  return updated;
+  const res = await ApiClient.post('students/update.php', payload);
+  return res.student;
 }
 
 /**
- * Get student with computed stats (records, observations, support cases, actions).
- * Filters records by academicYearId (defaults to school's active academic year).
- * Also preserves pastRecords and allRecords for historical lookup.
+ * Soft-delete (deactivate) a student via POST /backend/api/students/delete.php.
+ */
+async function deleteStudent(id) {
+  return ApiClient.post('students/delete.php', { id });
+}
+
+/**
+ * Batch import validated students via POST /backend/api/students/import.php.
+ */
+async function importStudents(students, academicYearId = '') {
+  const cleanStudents = (Array.isArray(students) ? students : []).map(stripClientSchoolId);
+  return ApiClient.post('students/import.php', {
+    students: cleanStudents,
+    academicYearId,
+  });
+}
+
+/**
+ * Get student details, records, observations, support cases, and admin actions from backend.
  */
 async function getStudentWithStats(studentId, academicYearId = null) {
-  const student = await getStudentById(studentId);
-  if (!student) return null;
-
-  const schoolId = student.schoolId || Auth.getCurrentSchoolId();
-  let targetYearId = academicYearId;
-  if (!targetYearId && window.AcademicYears) {
-    targetYearId = await window.AcademicYears.getActiveYearId(schoolId);
+  let detail;
+  try {
+    detail = await ApiClient.get('students/show.php', { id: studentId }, { silent: true });
+  } catch (err) {
+    if (err && err.status === 404) return null;
+    throw err;
   }
 
-  const [allRecords, observations, supportCases, actions] = await Promise.all([
-    Database.getByIndex(Database.STORES.ORDER_RECORDS, 'studentId', studentId),
-    Database.getByIndex(Database.STORES.OBSERVATIONS, 'studentId', studentId),
-    Database.getByIndex(Database.STORES.SUPPORT_CASES, 'studentId', studentId),
-    Database.getByIndex(Database.STORES.ACTIONS, 'studentId', studentId),
-  ]);
+  const student = detail?.student;
+  if (!student) return null;
 
-  // IndexedDB indexes are not authorization boundaries; verify school ownership.
-  const scopedRecords = allRecords.filter(item => item.schoolId === schoolId);
-  const scopedObservations = observations.filter(item => item.schoolId === schoolId);
-  const scopedSupportCases = supportCases
-    .filter(item => item.schoolId === schoolId)
-    .map(item => {
-      if (Auth.canViewPrivateCounselingNotes()) return item;
-      const { privateNotes, ...safeCase } = item;
-      return safeCase;
-    });
-  const scopedActions = actions.filter(item => item.schoolId === schoolId);
+  const schoolId = student.schoolId || (typeof Auth !== 'undefined' ? Auth.getCurrentSchoolId() : null);
+  let targetYearId = academicYearId;
+  if (!targetYearId && typeof window !== 'undefined' && window.AcademicYears) {
+    try {
+      targetYearId = await window.AcademicYears.getActiveYearId();
+    } catch {
+      targetYearId = student.academicYearId;
+    }
+  }
 
-  // Sort descending by date
-  scopedRecords.sort((a, b) => new Date(b.dateTime) - new Date(a.dateTime));
-  scopedObservations.sort((a, b) => new Date(b.dateTime) - new Date(a.dateTime));
-  scopedSupportCases.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
-  scopedActions.sort((a, b) => new Date(b.date) - new Date(a.date));
+  const scopedRecords = Array.isArray(detail.records) ? detail.records : [];
+  const scopedObservations = Array.isArray(detail.observations) ? detail.observations : [];
+  const scopedActions = Array.isArray(detail.actions) ? detail.actions : [];
+  const rawCases = Array.isArray(detail.cases) ? detail.cases : [];
 
-  // Determine active vs past records based on targetYearId
+  const isCounselor = typeof Auth !== 'undefined' && typeof Auth.canViewPrivateCounselingNotes === 'function' && Auth.canViewPrivateCounselingNotes();
+  const scopedSupportCases = rawCases.map(item => {
+    if (isCounselor) return item;
+    const { privateSessionNotes, privateNotes, ...safeCase } = item;
+    return safeCase;
+  });
+
   let filteredRecords = scopedRecords;
   let pastRecords = [];
   if (targetYearId && targetYearId !== 'all') {
@@ -186,25 +174,22 @@ async function getStudentWithStats(studentId, academicYearId = null) {
     pastRecords = scopedRecords.filter(r => r.academicYearId !== targetYearId);
   }
 
-  // Stats for the active/selected academic year
-  const totalRecords = filteredRecords.length;
-  const totalObservations = scopedObservations.length;
+  const validFiltered = filteredRecords.filter(r => r.status !== 'cancelled');
   const activeSupportCases = scopedSupportCases.filter(sc => sc.status !== 'closed' && sc.status !== 'unconfirmed');
-  const last30Days = filteredRecords.filter(r => UI.isWithinDays(r.dateTime, 30)).length;
+  const last30Days = validFiltered.filter(r => typeof UI !== 'undefined' && UI.isWithinDays ? UI.isWithinDays(r.dateTime, 30) : false).length;
   const lastRecordDate = filteredRecords.length > 0 ? filteredRecords[0].dateTime : null;
 
-  // Category distribution for order records of selected/active year
   const categoryDist = {};
-  SeedData.CATEGORIES.forEach(c => categoryDist[c] = 0);
-  filteredRecords.forEach(r => {
-    if (r.status !== 'cancelled' && categoryDist[r.category] !== undefined) {
-      categoryDist[r.category]++;
-    }
+  if (typeof SeedData !== 'undefined' && Array.isArray(SeedData.CATEGORIES)) {
+    SeedData.CATEGORIES.forEach(c => { categoryDist[c] = 0; });
+  }
+  validFiltered.forEach(r => {
+    if (categoryDist[r.category] === undefined) categoryDist[r.category] = 0;
+    categoryDist[r.category]++;
   });
 
-  // Calculate Status via StatusEngine (PDF Section 3 & 4: 🟢 🟠 🔴)
-  const status = window.StatusEngine
-    ? window.StatusEngine.calculateStatus(filteredRecords, scopedActions, { schoolId })
+  const status = (typeof StatusEngine !== 'undefined' && StatusEngine.calculateStatus)
+    ? StatusEngine.calculateStatus(validFiltered, scopedActions, { schoolId })
     : { level: 'green', label: 'Normal Takip', icon: '🟢', reasons: [] };
 
   return {
@@ -218,11 +203,11 @@ async function getStudentWithStats(studentId, academicYearId = null) {
     supportCases: scopedSupportCases,
     actions: scopedActions,
     stats: {
-      totalRecords: filteredRecords.filter(r => r.status !== 'cancelled').length,
+      totalRecords: validFiltered.length,
       rawRecordsCount: filteredRecords.length,
       allTimeRecords: scopedRecords.filter(r => r.status !== 'cancelled').length,
       pastRecordsCount: pastRecords.filter(r => r.status !== 'cancelled').length,
-      totalObservations,
+      totalObservations: scopedObservations.length,
       activeSupportCount: activeSupportCases.length,
       last30Days,
       lastRecordDate,
@@ -232,32 +217,37 @@ async function getStudentWithStats(studentId, academicYearId = null) {
 }
 
 /**
- * Get students with order record counts for current school.
- * Optional academicYearId filters count to the specified academic year.
+ * Get students with active order record counts computed strictly from backend data.
  */
-async function getStudentsWithRecordCounts(schoolId = Auth.getCurrentSchoolId(), academicYearId) {
-  if (!academicYearId && window.AcademicYears) {
-    academicYearId = await window.AcademicYears.getActiveYearId(schoolId);
+async function getStudentsWithRecordCounts(_ignoredSchoolId, academicYearId = '') {
+  let targetYearId = academicYearId;
+  if (!targetYearId && typeof window !== 'undefined' && window.AcademicYears) {
+    try {
+      targetYearId = await window.AcademicYears.getActiveYearId();
+    } catch {
+      targetYearId = '';
+    }
   }
 
-  const [students, allRecords, allActions] = await Promise.all([
-    getAllStudents(schoolId),
-    Database.getAll(Database.STORES.ORDER_RECORDS),
-    Database.getAll(Database.STORES.ACTIONS).catch(() => []),
+  const recQuery = { limit: 500 };
+  if (targetYearId && targetYearId !== 'all') {
+    recQuery.academic_year_id = targetYearId;
+  }
+
+  const isAdmin = typeof Auth !== 'undefined' && typeof Auth.canManageSystem === 'function' && Auth.canManageSystem();
+  const actionQuery = {};
+  if (targetYearId && targetYearId !== 'all') {
+    actionQuery.academic_year_id = targetYearId;
+  }
+
+  const [students, recRes, actionRes] = await Promise.all([
+    getAllStudents(null, targetYearId),
+    ApiClient.get('records/index.php', recQuery),
+    isAdmin ? ApiClient.get('admin-actions/index.php', actionQuery) : Promise.resolve({ actions: [] }),
   ]);
 
-  let schoolRecords = allRecords.filter(r => r.schoolId === schoolId);
-
-  if (academicYearId && academicYearId !== 'all') {
-    schoolRecords = schoolRecords.filter(r => r.academicYearId === academicYearId);
-  }
-
-  const schoolActions = (allActions || []).filter(a => a.schoolId === schoolId);
-  const actionMap = {};
-  schoolActions.forEach(a => {
-    if (!actionMap[a.studentId]) actionMap[a.studentId] = [];
-    actionMap[a.studentId].push(a);
-  });
+  const schoolRecords = Array.isArray(recRes?.records) ? recRes.records : [];
+  const schoolActions = Array.isArray(actionRes?.actions) ? actionRes.actions : [];
 
   const recordMap = {};
   schoolRecords.forEach(r => {
@@ -265,12 +255,20 @@ async function getStudentsWithRecordCounts(schoolId = Auth.getCurrentSchoolId(),
     recordMap[r.studentId].push(r);
   });
 
+  const actionMap = {};
+  schoolActions.forEach(a => {
+    if (!actionMap[a.studentId]) actionMap[a.studentId] = [];
+    actionMap[a.studentId].push(a);
+  });
+
+  const schoolId = typeof Auth !== 'undefined' ? Auth.getCurrentSchoolId() : null;
+
   return students.map(s => {
     const sRecords = recordMap[s.id] || [];
     const sActions = actionMap[s.id] || [];
     const validRecords = sRecords.filter(r => r.status !== 'cancelled');
-    const status = window.StatusEngine
-      ? window.StatusEngine.calculateStatus(validRecords, sActions, { schoolId })
+    const status = (typeof StatusEngine !== 'undefined' && StatusEngine.calculateStatus)
+      ? StatusEngine.calculateStatus(validRecords, sActions, { schoolId })
       : { level: 'green', label: 'Normal Takip', icon: '🟢', reasons: [] };
 
     return {
@@ -283,82 +281,69 @@ async function getStudentsWithRecordCounts(schoolId = Auth.getCurrentSchoolId(),
 }
 
 /**
- * Get students currently in an active counseling/support process.
+ * Get students currently in an active support case process via backend API.
  */
-async function getActiveSupportStudents(schoolId = Auth.getCurrentSchoolId()) {
-  const [allSupport, students] = await Promise.all([
-    Database.getAll(Database.STORES.SUPPORT_CASES),
-    getAllStudents(schoolId),
+async function getActiveSupportStudents() {
+  if (typeof window === 'undefined' || !window.SupportCases) return [];
+  const [cases, students] = await Promise.all([
+    window.SupportCases.getAll({}),
+    getAllStudents(),
   ]);
 
-  const activeCases = allSupport.filter(sc =>
-    sc.schoolId === schoolId && sc.status !== 'closed' && sc.status !== 'unconfirmed'
-  );
-
+  const activeCases = cases.filter(c => c.status !== 'closed' && c.status !== 'unconfirmed');
   const studentMap = {};
-  students.forEach(s => studentMap[s.id] = s);
+  students.forEach(s => { studentMap[s.id] = s; });
 
-  const activeStudentIds = [...new Set(activeCases.map(sc => sc.studentId))];
-  return activeStudentIds
-    .map(id => studentMap[id])
-    .filter(Boolean);
+  const activeIds = [...new Set(activeCases.map(c => c.studentId))];
+  return activeIds.map(id => studentMap[id]).filter(Boolean);
 }
 
 /**
- * Get recently viewed students for active school from session/local storage.
+ * In-memory recently viewed student shortcuts scoped strictly to authenticated schoolId.
  */
-const RECENT_KEY_PREFIX = 'odis_recent_students_';
-
-function getRecentlyViewed(schoolId = Auth.getCurrentSchoolId()) {
-  try {
-    const key = `${RECENT_KEY_PREFIX}${schoolId || 'default'}`;
-    const raw = sessionStorage.getItem(key) || localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    return [];
-  }
+function getRecentlyViewed() {
+  const schoolId = typeof Auth !== 'undefined' ? Auth.getCurrentSchoolId() : null;
+  if (!schoolId) return [];
+  return _recentStudentsBySchool[schoolId] || [];
 }
 
-/**
- * Add a student to recently viewed list.
- */
-function addToRecentlyViewed(student, schoolId = Auth.getCurrentSchoolId()) {
-  if (!student || !student.id) return;
-  try {
-    const sId = schoolId || student.schoolId || 'default';
-    const key = `${RECENT_KEY_PREFIX}${sId}`;
-    let list = getRecentlyViewed(sId);
-    list = list.filter(s => s.id !== student.id);
-    list.unshift({
-      id: student.id,
-      schoolId: student.schoolId || sId,
-      studentNo: student.studentNo,
-      firstName: student.firstName,
-      lastName: student.lastName,
-      class: student.class,
-      avatarColor: student.avatarColor,
-    });
-    list = list.slice(0, 8);
-    const json = JSON.stringify(list);
-    sessionStorage.setItem(key, json);
-    localStorage.setItem(key, json);
-  } catch (e) {
-    console.error('Error saving recent student:', e);
-  }
+function addToRecentlyViewed(student) {
+  const schoolId = typeof Auth !== 'undefined' ? Auth.getCurrentSchoolId() : null;
+  if (!schoolId || !student || !student.id || student.schoolId !== schoolId) return;
+
+  const current = _recentStudentsBySchool[schoolId] || [];
+  const filtered = current.filter(s => s.id !== student.id);
+  filtered.unshift({
+    id: student.id,
+    schoolId: student.schoolId,
+    studentNo: student.studentNo,
+    firstName: student.firstName,
+    lastName: student.lastName,
+    class: student.class,
+    avatarColor: student.avatarColor,
+  });
+  _recentStudentsBySchool[schoolId] = filtered.slice(0, 8);
 }
 
-// Public API
+function clearRecentlyViewed() {
+  _recentStudentsBySchool = {};
+}
+
 window.Students = {
   getAll: getAllStudents,
   getById: getStudentById,
   getByNo: getStudentByNo,
   create: createStudent,
   update: updateStudent,
+  delete: deleteStudent,
+  deactivate: deleteStudent,
+  importBatch: importStudents,
   search: searchStudents,
   getClasses,
   getWithStats: getStudentWithStats,
   getWithCounts: getStudentsWithRecordCounts,
-  getActiveSupportStudents,
+  getActiveSupport: getActiveSupportStudents,
   getRecentlyViewed,
   addToRecentlyViewed,
+  clearRecentlyViewed,
 };

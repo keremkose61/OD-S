@@ -18,6 +18,11 @@ $category  = trim((string) ($input['category'] ?? ''));
 $description = trim((string) ($input['description'] ?? ''));
 $dateTime    = trim((string) ($input['dateTime'] ?? ''));
 $isDuplicateConfirmed = !empty($input['isDuplicateConfirmed']);
+$duplicateReason = trim((string) ($input['duplicateReason'] ?? ''));
+
+if ($studentId === '') {
+    json_response(['error' => 'Öğrenci kimliği zorunludur.'], 422);
+}
 
 $allowedCategories = ['kilik-kiyafet', 'sac', 'sakal', 'arma', 'makyaj', 'aksesuar', 'gec-gelme', 'diger'];
 if (!in_array($category, $allowedCategories, true)) {
@@ -38,20 +43,28 @@ if (!$student) {
     json_response(['error' => 'Öğrenci bulunamadı veya bu okul kapsamında değil.'], 404);
 }
 
-$recordDate = !empty($dateTime) ? date('Y-m-d H:i:s', strtotime($dateTime)) : date('Y-m-d H:i:s');
+if ($dateTime !== '') {
+    $parsedTs = strtotime($dateTime);
+    if ($parsedTs === false) {
+        json_response(['error' => 'Geçersiz tarih/saat formatı.'], 422);
+    }
+    $recordDate = date('Y-m-d H:i:s', $parsedTs);
+} else {
+    $recordDate = date('Y-m-d H:i:s');
+}
 $todayDate  = date('Y-m-d', strtotime($recordDate));
 
 // Aynı gün aynı kategori mükerrerlik kontrolü (PDF Şartnamesi Bölüm 4)
 if (!$isDuplicateConfirmed) {
     $dupStmt = $pdo->prepare(
-        'SELECT id, recorded_at, created_by_name
+        "SELECT id, recorded_at AS dateTime, created_by_name AS createdBy
          FROM order_records
          WHERE school_id = :school_id
            AND student_id = :student_id
            AND category = :category
-           AND status = "active"
+           AND status = 'active'
            AND DATE(recorded_at) = :today
-         LIMIT 1'
+         LIMIT 1"
     );
     $dupStmt->execute([
         'school_id'  => $user['schoolId'],
@@ -73,12 +86,12 @@ if (!$isDuplicateConfirmed) {
 $id = 'rec_' . bin2hex(random_bytes(16));
 
 $insert = $pdo->prepare(
-    'INSERT INTO order_records (id, school_id, academic_year_id, student_id, student_class,
+    "INSERT INTO order_records (id, school_id, academic_year_id, student_id, student_class,
                                 category, description, recorded_at, created_by_id, created_by_name,
                                 is_duplicate_confirmed, status)
      VALUES (:id, :school_id, :ay_id, :student_id, :class,
              :category, :description, :recorded_at, :creator_id, :creator_name,
-             :is_dup, "active")'
+             :is_dup, 'active')"
 );
 
 $insert->execute([
@@ -95,26 +108,34 @@ $insert->execute([
     'is_dup'       => $isDuplicateConfirmed ? 1 : 0,
 ]);
 
+$auditAction = $isDuplicateConfirmed ? 'CONFIRM_DUPLICATE_RECORD' : 'CREATE_ORDER_RECORD';
+$auditMessage = "Disiplin/düzen kaydı eklendi: {$student['first_name']} {$student['last_name']} ({$category})";
+if ($isDuplicateConfirmed) {
+    $auditMessage .= $duplicateReason !== '' ? " (Tekrar onay gerekçesi: {$duplicateReason})" : ' (Aynı gün tekrarı onaylandı)';
+}
+
 write_audit(
     $pdo,
     $user,
-    'CREATE_ORDER_RECORD',
+    $auditAction,
     'order_record',
     $id,
-    "Disiplin/düzen kaydı eklendi: {$student['first_name']} {$student['last_name']} ({$category})"
+    $auditMessage
 );
 
 json_response([
     'success' => true,
     'record'  => [
-        'id'           => $id,
-        'schoolId'     => $user['schoolId'],
-        'studentId'    => $studentId,
-        'studentClass' => $student['class_name'],
-        'category'     => $category,
-        'description'  => $description,
-        'dateTime'     => $recordDate,
-        'createdBy'    => $user['displayName'],
-        'status'       => 'active',
+        'id'                   => $id,
+        'schoolId'             => $user['schoolId'],
+        'academicYearId'       => $student['academic_year_id'],
+        'studentId'            => $studentId,
+        'studentClass'         => $student['class_name'],
+        'category'             => $category,
+        'description'          => $description,
+        'dateTime'             => $recordDate,
+        'createdBy'            => $user['displayName'],
+        'isDuplicateConfirmed' => $isDuplicateConfirmed,
+        'status'               => 'active',
     ],
 ], 201);

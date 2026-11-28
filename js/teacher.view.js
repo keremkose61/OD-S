@@ -186,9 +186,11 @@ function renderLoginScreen() {
 function createTeacherLayout(title, bodyContent, activeNav = '') {
   const user = Auth.getCurrentUser();
   const activeSchoolId = Auth.getCurrentSchoolId();
-  const activeSchool = (window.Schools && window.Schools.DEFAULT_SCHOOLS)
-    ? (window.Schools.DEFAULT_SCHOOLS.find(s => s.id === activeSchoolId) || window.Schools.DEFAULT_SCHOOLS[0])
-    : { name: 'Kaşif Kalkavan Anadolu Lisesi', code: 'KKAL-34' };
+  const activeSchool = {
+    id: activeSchoolId || '',
+    name: (user && user.schoolName) || activeSchoolId || 'Okul Bilgisi',
+    code: '',
+  };
 
   return `
     <div class="teacher-header">
@@ -350,9 +352,14 @@ async function renderTeacherHome() {
 
   const user = Auth.getCurrentUser();
   const activeSchoolId = Auth.getCurrentSchoolId();
-  const activeSchool = (window.Schools && window.Schools.DEFAULT_SCHOOLS)
-    ? (window.Schools.DEFAULT_SCHOOLS.find(s => s.id === activeSchoolId) || window.Schools.DEFAULT_SCHOOLS[0])
-    : { name: 'Kaşif Kalkavan Anadolu Lisesi', code: 'KKAL-34' };
+  const fetchedSchool = (window.Schools && window.Schools.getActiveSchool)
+    ? await window.Schools.getActiveSchool().catch(() => null)
+    : null;
+  const activeSchool = fetchedSchool || {
+    id: activeSchoolId || '',
+    name: (user && user.schoolName) || activeSchoolId || 'Okul Bilgisi',
+    code: '',
+  };
 
   try {
     // Load live statistics (NO risk score!)

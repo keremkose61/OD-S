@@ -22,11 +22,11 @@ $countStudents = $pdo->prepare('SELECT COUNT(*) FROM students WHERE school_id = 
 $countStudents->execute(['s_id' => $user['schoolId']]);
 $totalStudents = (int) $countStudents->fetchColumn();
 
-$countRecords = $pdo->prepare('SELECT COUNT(*) FROM order_records WHERE school_id = :s_id AND status = "active"');
+$countRecords = $pdo->prepare("SELECT COUNT(*) FROM order_records WHERE school_id = :s_id AND status = 'active'");
 $countRecords->execute(['s_id' => $user['schoolId']]);
 $totalRecords = (int) $countRecords->fetchColumn();
 
-$countCases = $pdo->prepare('SELECT COUNT(*) FROM support_cases WHERE school_id = :s_id AND status != "closed"');
+$countCases = $pdo->prepare("SELECT COUNT(*) FROM support_cases WHERE school_id = :s_id AND status != 'closed'");
 $countCases->execute(['s_id' => $user['schoolId']]);
 $activeCases = (int) $countCases->fetchColumn();
 

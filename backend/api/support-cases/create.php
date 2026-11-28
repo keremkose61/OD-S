@@ -40,12 +40,12 @@ $id = 'case_' . bin2hex(random_bytes(16));
 $now = date('Y-m-d H:i:s');
 
 $insert = $pdo->prepare(
-    'INSERT INTO support_cases (id, school_id, academic_year_id, student_id, student_class,
+    "INSERT INTO support_cases (id, school_id, academic_year_id, student_id, student_class,
                                title, status, priority, description, referral_source,
                                referred_by_id, opened_at, created_by_id)
      VALUES (:id, :school_id, :ay_id, :student_id, :class,
-             :title, "open", :priority, :description, :source,
-             :referrer_id, :opened_at, :creator_id)'
+             :title, 'open', :priority, :description, :source,
+             :referrer_id, :opened_at, :creator_id)"
 );
 
 $insert->execute([

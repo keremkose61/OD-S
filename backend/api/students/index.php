@@ -33,7 +33,7 @@ if ($classFilter !== '') {
 }
 
 if ($query !== '') {
-    $sql .= ' AND (student_no LIKE :q OR first_name LIKE :q OR last_name LIKE :q OR CONCAT(first_name, " ", last_name) LIKE :q)';
+    $sql .= " AND (student_no LIKE :q OR first_name LIKE :q OR last_name LIKE :q OR CONCAT(first_name, ' ', last_name) LIKE :q)";
     $params['q'] = '%' . $query . '%';
 }
 

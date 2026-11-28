@@ -392,6 +392,14 @@ function getLastAuthError() {
   return _lastAuthError;
 }
 
+function invalidateCsrfToken() {
+  _csrfToken = null;
+}
+
+function invalidateLocalSession(state = 'unauthenticated') {
+  resetClientSession(state);
+}
+
 const AuthExports = {
   initSession,
   verifyActiveSession,
@@ -406,6 +414,8 @@ const AuthExports = {
   getCurrentSchoolId,
   getCsrfToken,
   fetchCsrfToken,
+  invalidateCsrfToken,
+  invalidateLocalSession,
   apiPost,
   getSessionStatus,
   isBackendAvailable,

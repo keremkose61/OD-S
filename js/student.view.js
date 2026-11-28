@@ -649,8 +649,14 @@ async function renderStudentDetail(studentId, selectedYearId = null) {
                 </div>
                 ${isCounselor || isAdmin ? `
                   <p style="font-size:var(--font-sm);color:var(--text-secondary);white-space:pre-line;background:var(--bg-tertiary);padding:var(--space-md);border-radius:var(--radius-md)">
-                    ${UI.escapeHtml(sc.notes || 'Açıklama girilmedi.')}
+                    ${UI.escapeHtml(sc.adminResultNote || sc.description || sc.notes || 'Açıklama girilmedi.')}
                   </p>
+                  ${isCounselor && Array.isArray(sc.privateSessionNotes) && sc.privateSessionNotes.length > 0 ? `
+                    <div style="margin-top:var(--space-xs);padding:var(--space-sm);border-radius:var(--radius-sm);background:rgba(124,58,237,0.06);border:1px solid rgba(124,58,237,0.2)">
+                      <div style="font-size:11px;font-weight:700;color:#6d28d9;margin-bottom:4px">🔒 Özel Rehberlik Görüşme Notları</div>
+                      ${sc.privateSessionNotes.map(n => `<div style="font-size:12px;color:var(--text-primary);margin-top:2px">• ${UI.escapeHtml(n.note || n)}</div>`).join('')}
+                    </div>
+                  ` : ''}
                 ` : `
                   <div style="background:var(--bg-tertiary);border-radius:var(--radius-md);padding:var(--space-sm) var(--space-md);font-size:var(--font-xs);color:var(--text-secondary);display:flex;align-items:center;gap:var(--space-xs);border:1px dashed var(--border-color);margin:var(--space-xs) 0">
                     <span style="font-size:14px">🔒</span>
@@ -658,7 +664,7 @@ async function renderStudentDetail(studentId, selectedYearId = null) {
                   </div>
                 `}
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:var(--space-sm);font-size:var(--font-xs);color:var(--text-muted)">
-                  <span>Sorumlu: ${UI.escapeHtml(sc.assignedTo)} • Son Güncelleme: ${UI.formatDate(sc.updatedAt)}</span>
+                  <span>Sorumlu: ${UI.escapeHtml(sc.assignedTo || sc.referralSource || 'Rehberlik Servisi')} • Son Güncelleme: ${UI.formatDate(sc.updatedAt || sc.openedAt)}</span>
                   ${isCounselor || isAdmin ? `
                     <button class="btn btn-outline btn-sm" onclick="showUpdateSupportModal('${sc.id}', '${student.id}')">
                       Görüşme Notu / Güncelle

@@ -24,10 +24,14 @@ async function renderAdminDashboard(section) {
   screen.id = 'screen-admin-dashboard';
 
   const user = Auth.getCurrentUser();
-  const activeSchool = await Schools.getActiveSchool();
-  const allSchools = await Schools.getAll();
-  const allAcademicYears = await AcademicYears.getAll(activeSchool.id);
-  const activeYear = await AcademicYears.getActiveYear(activeSchool.id);
+  const fetchedSchool = await Schools.getActiveSchool().catch(() => null);
+  const activeSchool = fetchedSchool || {
+    id: Auth.getCurrentSchoolId() || '',
+    name: (user && user.schoolName) || Auth.getCurrentSchoolId() || 'Okul Bilgisi',
+    code: '',
+  };
+  const allAcademicYears = await AcademicYears.getAll(activeSchool.id).catch(() => []);
+  const activeYear = await AcademicYears.getActiveYear(activeSchool.id).catch(() => null);
 
   screen.innerHTML = `
     <div class="admin-layout">
@@ -101,27 +105,23 @@ async function renderAdminDashboard(section) {
               <span></span><span></span><span></span>
             </button>
             <span class="topbar-title" id="admin-page-title">Yönetim Özeti</span>
-            <!-- Multi-School Active Context & Switcher -->
+            <!-- Server-Verified Single School Context (Cross-School Switching Disabled) -->
             <div style="display:flex;align-items:center;gap:6px;background:var(--bg-tertiary);padding:4px 10px;border-radius:var(--radius-lg);border:1px solid var(--border-color)">
-              <span style="font-size:11px;font-weight:700;color:var(--text-muted)">🏫 AKTİF OKUL:</span>
-              <select id="admin-school-select" class="form-select form-select-sm" style="padding:2px 8px;font-size:12px;font-weight:700;border:none;background:transparent;cursor:pointer">
-                ${allSchools.map(s => `
-                  <option value="${s.id}" ${s.id === activeSchool.id ? 'selected' : ''}>
-                    ${UI.escapeHtml(s.name)}
-                  </option>
-                `).join('')}
-              </select>
+              <span style="font-size:11px;font-weight:700;color:var(--text-muted)">🏫 OKUL:</span>
+              <span id="admin-school-badge" style="padding:2px 8px;font-size:12px;font-weight:700;color:var(--text-primary)" title="Çoklu okul geçişi sunucu oturumu ile kısıtlanmıştır">
+                ${UI.escapeHtml(activeSchool.name)}
+              </span>
             </div>
 
-            <!-- Academic Year Context & Switcher (Rapor Bölüm 1) -->
+            <!-- Academic Year Context & View Filter (Session Archive Selection) -->
             <div style="display:flex;align-items:center;gap:6px;background:var(--bg-tertiary);padding:4px 10px;border-radius:var(--radius-lg);border:1px solid var(--border-color)">
               <span style="font-size:11px;font-weight:700;color:var(--text-muted)">📅 DÖNEM:</span>
               <select id="admin-year-select" class="form-select form-select-sm" style="padding:2px 8px;font-size:12px;font-weight:700;border:none;background:transparent;cursor:pointer">
-                ${allAcademicYears.map(y => `
-                  <option value="${y.id}" ${y.id === activeYear.id ? 'selected' : ''}>
+                ${allAcademicYears.length > 0 ? allAcademicYears.map(y => `
+                  <option value="${y.id}" ${activeYear && y.id === activeYear.id ? 'selected' : ''}>
                     ${UI.escapeHtml(y.code)} ${y.isCurrent ? '(Aktif)' : '(Arşiv)'}
                   </option>
-                `).join('')}
+                `).join('') : '<option value="">Tanımlı Dönem Yok</option>'}
               </select>
             </div>
           </div>
@@ -146,22 +146,18 @@ async function renderAdminDashboard(section) {
 
   setupAdminSidebarEvents();
 
-  // School switcher change event
-  document.getElementById('admin-school-select')?.addEventListener('change', async (e) => {
-    const newSchoolId = e.target.value;
-    await Schools.setActiveSchool(newSchoolId);
-    const selectedSchool = allSchools.find(s => s.id === newSchoolId);
-    UI.showToast(`Aktif okul değiştirildi: ${selectedSchool?.name || newSchoolId}`, 'info');
-    await renderAdminDashboard(adminActiveSection);
-  });
-
-  // Academic year switcher change event
+  // Academic year view filter change event (session-only; DB active term endpoint not yet implemented)
   document.getElementById('admin-year-select')?.addEventListener('change', async (e) => {
     const newYearId = e.target.value;
-    await AcademicYears.setActiveYear(newYearId, activeSchool.id);
-    const selectedYear = allAcademicYears.find(y => y.id === newYearId);
-    UI.showToast(`Eğitim dönemi değiştirildi: ${selectedYear?.code || newYearId}`, 'info');
-    await renderAdminDashboard(adminActiveSection);
+    if (!newYearId) return;
+    try {
+      await AcademicYears.selectViewingYear(newYearId);
+      const selectedYear = allAcademicYears.find(y => y.id === newYearId);
+      UI.showToast(`Dönem görünümü değiştirildi (sunucu aktif yılı değişmedi): ${selectedYear?.code || newYearId}`, 'info');
+      await renderAdminDashboard(adminActiveSection);
+    } catch (err) {
+      UI.showToast(err.message || 'Eğitim dönemi değiştirilemedi.', 'error');
+    }
   });
 
   await renderAdminSection(adminActiveSection);
@@ -261,13 +257,14 @@ async function renderAdminSection(section) {
 
 async function renderAdminHome(container) {
   const activeSchoolId = Auth.getCurrentSchoolId();
-  const activeYear = await AcademicYears.getActiveYear(activeSchoolId);
-  const stats = await Dashboard.loadStats(activeSchoolId, activeYear.id);
-  const recentRecords = await Records.getRecentWithStudents(8, { academicYearId: activeYear.id });
+  const activeYear = await AcademicYears.getActiveYear(activeSchoolId).catch(() => null);
+  const yearId = activeYear ? activeYear.id : '';
+  const stats = await Dashboard.loadStats(activeSchoolId, yearId);
+  const recentRecords = await Records.getRecentWithStudents(8, yearId ? { academicYearId: yearId } : {});
   const activeSupportCases = await SupportCases.getActiveWithStudents(activeSchoolId);
 
   // Status & Repeat metrics (PDF Sayfa 4 & 6)
-  const allStudentsWithStatus = await Students.getWithCounts(activeSchoolId, activeYear.id);
+  const allStudentsWithStatus = await Students.getWithCounts(activeSchoolId, yearId);
   const greenCount = allStudentsWithStatus.filter(s => s.status?.level === 'green').length;
   const orangeCount = allStudentsWithStatus.filter(s => s.status?.level === 'orange').length;
   const redCount = allStudentsWithStatus.filter(s => s.status?.level === 'red').length;
@@ -499,8 +496,8 @@ async function renderAdminHome(container) {
 async function renderAdminRecords(container) {
   const schoolId = Auth.getCurrentSchoolId();
   const classes = await Students.getClasses(schoolId);
-  const allYears = await AcademicYears.getAll(schoolId);
-  const activeYear = await AcademicYears.getActiveYear(schoolId);
+  const allYears = await AcademicYears.getAll(schoolId).catch(() => []);
+  const activeYear = await AcademicYears.getActiveYear(schoolId).catch(() => null);
 
   container.innerHTML = `
     <div class="section">
@@ -511,7 +508,7 @@ async function renderAdminRecords(container) {
         </div>
         <select class="form-select" id="admin-record-year-filter" style="width:auto;border-radius:var(--radius-full);font-size:var(--font-sm);font-weight:700">
           <option value="all">Tüm Yıllar (Arşiv)</option>
-          ${allYears.map(y => `<option value="${y.id}" ${y.id === activeYear.id ? 'selected' : ''}>${UI.escapeHtml(y.code)} ${y.isCurrent ? '(Aktif)' : ''}</option>`).join('')}
+          ${allYears.map(y => `<option value="${y.id}" ${activeYear && y.id === activeYear.id ? 'selected' : ''}>${UI.escapeHtml(y.code)} ${y.isCurrent ? '(Aktif)' : ''}</option>`).join('')}
         </select>
         <select class="form-select" id="admin-record-class-filter" style="width:auto;border-radius:var(--radius-full);font-size:var(--font-sm)">
           <option value="">Tüm Sınıflar</option>
@@ -827,8 +824,37 @@ async function showAddStudentModal(refreshContainer) {
    ============================================================ */
 
 async function renderAdminStaff(container) {
-  const staffList = await Staff.getAll();
-  const activeSchool = await Schools.getActiveSchool();
+  const activeSchool = await Schools.getActiveSchool().catch(() => null);
+  let staffList = [];
+  let notImplementedMsg = '';
+  try {
+    staffList = await Staff.getAll();
+  } catch (err) {
+    if (err && err.code === 'NOT_IMPLEMENTED') {
+      notImplementedMsg = err.message;
+    } else {
+      throw err;
+    }
+  }
+
+  if (notImplementedMsg) {
+    container.innerHTML = `
+      <div class="section">
+        <div class="card">
+          <div class="card-body">
+            <h2 class="section-title" style="margin-bottom:var(--space-xs)">Personel Yönetimi Henüz Aktif Değil</h2>
+            <p style="font-size:var(--font-sm);color:var(--text-secondary);margin-bottom:var(--space-sm)">
+              ${UI.escapeHtml(notImplementedMsg)}
+            </p>
+            <p style="font-size:var(--font-xs);color:var(--text-muted);margin:0">
+              ${UI.escapeHtml(activeSchool?.name || '')} için personel CRUD ve XLSX aktarım işlemleri sunucu uç noktaları eklendikten sonra açılacaktır. Yerel IndexedDB geri dönüşü kapalıdır.
+            </p>
+          </div>
+        </div>
+      </div>
+    `;
+    return;
+  }
 
   container.innerHTML = `
     <div class="section">
@@ -903,10 +929,14 @@ async function renderAdminStaff(container) {
 }
 
 window.toggleStaffMemberStatus = async function(id) {
-  await Staff.toggleStatus(id);
-  UI.showToast('Personel durumu güncellendi.', 'success');
-  const body = document.getElementById('admin-body');
-  if (body) await renderAdminStaff(body);
+  try {
+    await Staff.toggleStatus(id);
+    UI.showToast('Personel durumu güncellendi.', 'success');
+    const body = document.getElementById('admin-body');
+    if (body) await renderAdminStaff(body);
+  } catch (err) {
+    UI.showToast(err.message || 'Personel durumu güncellenemedi.', 'warning');
+  }
 };
 
 function showAddStaffModal() {
@@ -964,19 +994,23 @@ function showAddStaffModal() {
     const phone = document.getElementById('staff-phone')?.value.trim();
     const dutyDay = document.getElementById('staff-duty')?.value || 'Pazartesi';
 
-    await Staff.create({
-      fullName: name,
-      branch,
-      role,
-      phone,
-      dutyDay,
-      status: 'active',
-    });
+    try {
+      await Staff.create({
+        fullName: name,
+        branch,
+        role,
+        phone,
+        dutyDay,
+        status: 'active',
+      });
 
-    UI.closeModal();
-    UI.showToast(`${name} personeli başarıyla kaydedildi.`, 'success');
-    const body = document.getElementById('admin-body');
-    if (body) await renderAdminStaff(body);
+      UI.closeModal();
+      UI.showToast(`${name} personeli başarıyla kaydedildi.`, 'success');
+      const body = document.getElementById('admin-body');
+      if (body) await renderAdminStaff(body);
+    } catch (err) {
+      UI.showToast(err.message || 'Personel kaydedilemedi.', 'warning');
+    }
   });
 }
 
@@ -1348,13 +1382,13 @@ let reportFilters = {
 };
 
 async function renderAdminReports(container) {
-  const activeSchool = await Schools.getActiveSchool();
+  const activeSchool = await Schools.getActiveSchool().catch(() => null);
   const [classes, staffList, allStudents, allYears, activeYear] = await Promise.all([
     Students.getClasses(),
-    Staff.getAll(),
+    Staff.getAll().catch(() => []),
     Students.getAll(),
-    AcademicYears.getAll(activeSchool.id),
-    AcademicYears.getActiveYear(activeSchool.id),
+    AcademicYears.getAll(activeSchool?.id).catch(() => []),
+    AcademicYears.getActiveYear(activeSchool?.id).catch(() => null),
   ]);
 
   if (reportFilters.academicYearId === undefined) {
@@ -1730,12 +1764,7 @@ async function renderAdminReports(container) {
 
     const safeSchoolName = (activeSchool?.name || 'ODIS').replace(/[^a-zA-Z0-9ğüşıöçĞÜŞİÖÇ]+/g, '_');
     UI.exportToExcel(`${safeSchoolName}_Duzen_Raporu_${new Date().toISOString().slice(0, 10)}`, rows, 'DuzenRaporu');
-
-    await Audit.log({
-      action: 'EXPORT_REPORT_EXCEL',
-      entityType: 'report',
-      details: `${rows.length} kayıt içeren analiz raporu XLSX olarak indirildi.`,
-    });
+    // İstemci tarafı denetim günlüğü yazma işlemi Aşama 2'de devre dışıdır; kayıtlar sunucuda tutulur.
   });
 
   document.getElementById('btn-export-csv')?.addEventListener('click', async () => {
@@ -1748,7 +1777,7 @@ async function renderAdminReports(container) {
    ============================================================ */
 
 async function renderAdminAudit(container) {
-  const activeSchool = await Schools.getActiveSchool();
+  const activeSchool = await Schools.getActiveSchool().catch(() => null);
   const logs = await Audit.getAll();
 
   container.innerHTML = `
@@ -1757,7 +1786,7 @@ async function renderAdminAudit(container) {
         <div>
           <h2 class="section-title">Sistem Denetim Günlüğü (Audit Trail)</h2>
           <p style="font-size:var(--font-xs);color:var(--text-muted)">
-            ${UI.escapeHtml(activeSchool.name)} • KVKK, veri güvenliği ve işlem izlenebilirliği kayıtları.
+            ${UI.escapeHtml(activeSchool?.name || 'Okul')} • KVKK, veri güvenliği ve işlem izlenebilirliği kayıtları.
           </p>
         </div>
         <span class="badge badge-purple">${logs.length} Denetim Kaydı</span>
@@ -1940,8 +1969,8 @@ function showAddActionModal(studentId) {
    ============================================================ */
 async function renderAdminRepeats(container) {
   const schoolId = Auth.getCurrentSchoolId();
-  const activeYear = await AcademicYears.getActiveYear(schoolId);
-  const studentsWithStatus = await Students.getWithCounts(schoolId, activeYear.id);
+  const activeYear = await AcademicYears.getActiveYear(schoolId).catch(() => null);
+  const studentsWithStatus = await Students.getWithCounts(schoolId, activeYear ? activeYear.id : '');
   const classes = await Students.getClasses(schoolId);
 
   container.innerHTML = `
@@ -1950,7 +1979,7 @@ async function renderAdminRepeats(container) {
         <div>
           <h2 class="section-title">Tekrar Analizi ve Karar Destek Takip Listesi</h2>
           <p style="font-size:var(--font-xs);color:var(--text-muted)">
-            ODİS v1 • Aktif Dönem (${UI.escapeHtml(activeYear.code)}) • 🟢 Normal, 🟠 Tekrarlayan ve 🔴 Yoğun Tekrar Durumları
+            ODİS v1 • Aktif Dönem (${UI.escapeHtml(activeYear?.code || 'Tüm Dönemler')}) • 🟢 Normal, 🟠 Tekrarlayan ve 🔴 Yoğun Tekrar Durumları
           </p>
         </div>
         <div style="display:flex;gap:var(--space-xs);flex-wrap:wrap">
@@ -2321,18 +2350,26 @@ async function renderAdminThresholds(container) {
     };
 
     if (window.StatusEngine) {
-      await window.StatusEngine.saveThresholds(schoolId, newT);
-      UI.showToast('Tekrar analiz eşikleri başarıyla güncellendi.', 'success');
-      await renderAdminThresholds(container);
+      try {
+        await window.StatusEngine.saveThresholds(schoolId, newT);
+        UI.showToast('Tekrar analiz eşikleri başarıyla güncellendi.', 'success');
+        await renderAdminThresholds(container);
+      } catch (err) {
+        UI.showToast(err.message || 'Eşik değerleri güncellenemedi.', 'warning');
+      }
     }
   });
 
   document.getElementById('btn-reset-thresholds')?.addEventListener('click', async () => {
     if (confirm('Eşik değerlerini fabrika başlangıç ayarlarına sıfırlamak istiyor musunuz?')) {
       if (window.StatusEngine) {
-        window.StatusEngine.resetThresholds(schoolId);
-        UI.showToast('Eşik değerleri varsayılana sıfırlandı.', 'info');
-        await renderAdminThresholds(container);
+        try {
+          await window.StatusEngine.resetThresholds(schoolId);
+          UI.showToast('Eşik değerleri varsayılana sıfırlandı.', 'info');
+          await renderAdminThresholds(container);
+        } catch (err) {
+          UI.showToast(err.message || 'Eşik değerleri sıfırlanamadı.', 'warning');
+        }
       }
     }
   });

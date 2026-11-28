@@ -20,9 +20,14 @@ async function renderCounselorDashboard() {
 
   const user = Auth.getCurrentUser();
   const activeSchoolId = Auth.getCurrentSchoolId();
-  const activeSchool = (window.Schools && window.Schools.DEFAULT_SCHOOLS)
-    ? (window.Schools.DEFAULT_SCHOOLS.find(s => s.id === activeSchoolId) || window.Schools.DEFAULT_SCHOOLS[0])
-    : { name: 'Kaşif Kalkavan Anadolu Lisesi', code: 'KKAL-34' };
+  const fetchedSchool = (window.Schools && window.Schools.getActiveSchool)
+    ? await window.Schools.getActiveSchool().catch(() => null)
+    : null;
+  const activeSchool = fetchedSchool || {
+    id: activeSchoolId || '',
+    name: (user && user.schoolName) || activeSchoolId || 'Okul Bilgisi',
+    code: '',
+  };
 
   const [allObservations, activeSupportCases, allStudents] = await Promise.all([
     Observations.getRecentWithStudents(50),

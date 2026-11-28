@@ -8,7 +8,9 @@ require_method('GET');
 $user = require_user($pdo);
 require_role($user, ['admin']);
 
-$studentId = trim((string) ($_GET['student_id'] ?? ''));
+$studentId      = trim((string) ($_GET['student_id'] ?? ''));
+$academicYearId = trim((string) ($_GET['academic_year_id'] ?? ''));
+$limit          = min(200, max(1, (int) ($_GET['limit'] ?? 50)));
 
 $sql = 'SELECT a.id, a.school_id AS schoolId, a.academic_year_id AS academicYearId,
                a.student_id AS studentId, a.action_type AS actionType, a.description,
@@ -20,12 +22,17 @@ $sql = 'SELECT a.id, a.school_id AS schoolId, a.academic_year_id AS academicYear
 
 $params = ['school_id' => $user['schoolId']];
 
+if ($academicYearId !== '' && $academicYearId !== 'all') {
+    $sql .= ' AND a.academic_year_id = :academic_year_id';
+    $params['academic_year_id'] = $academicYearId;
+}
+
 if ($studentId !== '') {
     $sql .= ' AND a.student_id = :student_id';
     $params['student_id'] = $studentId;
 }
 
-$sql .= ' ORDER BY a.action_date DESC LIMIT 50';
+$sql .= ' ORDER BY a.action_date DESC LIMIT ' . $limit;
 
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);

@@ -9,47 +9,9 @@
 (function () {
   'use strict';
 
-  const ACTIVE_SCHOOL_KEY = 'odis_active_school_id';
-
   /* ============================================================
-     1. SCHOOLS SERVICE (Çok Okullu Mimari)
+     1. SCHOOLS SERVICE (Sunucu Doğrulamalı Okul Kapsamı)
      ============================================================ */
-
-  const DEFAULT_SCHOOLS = [
-    {
-      id: 'school_kasif',
-      code: 'KKAL-34',
-      name: 'Kaşif Kalkavan Anadolu Lisesi',
-      district: 'Pendik / İstanbul',
-      principal: 'Mehmet Emin Kaya',
-      phone: '0216 390 12 34',
-      email: 'kasifkalkavan@meb.k12.tr',
-      active: true,
-      stats: { totalStudents: 680, totalStaff: 48, activeClasses: 22 },
-    },
-    {
-      id: 'school_ataturk',
-      code: 'AFL-34',
-      name: 'Atatürk Fen Lisesi',
-      district: 'Kadıköy / İstanbul',
-      principal: 'Zeynep Çelik',
-      phone: '0216 345 67 89',
-      email: 'ataturkfen@meb.k12.tr',
-      active: true,
-      stats: { totalStudents: 520, totalStaff: 42, activeClasses: 18 },
-    },
-    {
-      id: 'school_cumhuriyet',
-      code: 'CMTAL-34',
-      name: 'Cumhuriyet Mesleki ve Teknik Anadolu Lisesi',
-      district: 'Üsküdar / İstanbul',
-      principal: 'Hasan Yıldız',
-      phone: '0216 456 78 90',
-      email: 'cumhuriyetmtal@meb.k12.tr',
-      active: true,
-      stats: { totalStudents: 850, totalStaff: 64, activeClasses: 28 },
-    },
-  ];
 
   function getActiveSchoolId() {
     if (typeof Auth !== 'undefined' && Auth.isLoggedIn && Auth.isLoggedIn()) {
@@ -60,47 +22,43 @@
 
   async function getActiveSchool() {
     const schoolId = getActiveSchoolId();
-    if (!schoolId) return null;
-    try {
-      const school = await Database.get(Database.STORES.SCHOOLS, schoolId);
-      if (school) return school;
-    } catch (e) {
-      console.warn('Database not ready, using fallback school:', e);
+    if (!schoolId || typeof window === 'undefined' || !window.ApiClient) return null;
+
+    const res = await window.ApiClient.get('schools/index.php');
+    if (res && res.school) {
+      return {
+        ...res.school,
+        code: res.school.code || '',
+      };
     }
-    const authUser = (typeof Auth !== 'undefined' && Auth.getCurrentUser) ? Auth.getCurrentUser() : null;
-    return DEFAULT_SCHOOLS.find(s => s.id === schoolId) || (authUser ? { id: schoolId, name: authUser.schoolName || schoolId, code: '' } : null);
+    return null;
   }
 
   async function setActiveSchool(schoolId) {
     const sessionSchoolId = getActiveSchoolId();
-    if (!sessionSchoolId || schoolId !== sessionSchoolId) {
-      console.warn('[ODİS Security] Okul kimliği oturum dışında değiştirilemez.');
-      return;
+    if (!sessionSchoolId || String(schoolId || '') !== String(sessionSchoolId)) {
+      if (typeof window !== 'undefined' && window.ApiClient && window.ApiClient.ApiError) {
+        throw new window.ApiClient.ApiError(
+          'Oturum okul kimliği istemciden değiştirilemez. Çoklu okul geçişi sunucu politikası ile kısıtlanmıştır.',
+          { status: 403, code: 'SCHOOL_SWITCH_FORBIDDEN' }
+        );
+      }
+      throw new Error('Oturum okul kimliği istemciden değiştirilemez.');
     }
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       window.dispatchEvent(new CustomEvent('schoolChanged', { detail: { schoolId: sessionSchoolId } }));
     }
+    return getActiveSchool();
   }
 
   async function getAllSchools() {
-    try {
-      const schools = await Database.getAll(Database.STORES.SCHOOLS);
-      if (schools && schools.length > 0) return schools;
-    } catch (e) {
-      console.warn('Error reading schools store:', e);
-    }
-    return DEFAULT_SCHOOLS;
+    const school = await getActiveSchool();
+    return school ? [school] : [];
   }
 
   async function initSchoolsStore() {
-    try {
-      const count = await Database.count(Database.STORES.SCHOOLS);
-      if (count === 0) {
-        await Database.bulkPut(Database.STORES.SCHOOLS, DEFAULT_SCHOOLS);
-      }
-    } catch (e) {
-      console.warn('Error initializing schools store:', e);
-    }
+    // Sunucu REST API geçişinde yerel IndexedDB okul seeding devre dışıdır.
+    return getAllSchools();
   }
 
   window.Schools = {
@@ -109,170 +67,123 @@
     setActiveSchool,
     getAll: getAllSchools,
     init: initSchoolsStore,
-    DEFAULT_SCHOOLS,
   };
 
   /* ============================================================
      1b. ACADEMIC YEARS SERVICE (Eğitim-Öğretim Yılı Yönetimi)
      ============================================================ */
 
-  const DEFAULT_ACADEMIC_YEARS = [
-    {
-      id: 'ay_kasif_2526',
-      schoolId: 'school_kasif',
-      code: '2025-2026',
-      name: '2025–2026 Eğitim-Öğretim Yılı',
-      isCurrent: false,
-      startDate: '2025-09-08',
-      endDate: '2026-06-19',
-    },
-    {
-      id: 'ay_kasif_2627',
-      schoolId: 'school_kasif',
-      code: '2026-2027',
-      name: '2026–2027 Eğitim-Öğretim Yılı',
-      isCurrent: true,
-      startDate: '2026-09-07',
-      endDate: '2027-06-18',
-    },
-    {
-      id: 'ay_ataturk_2627',
-      schoolId: 'school_ataturk',
-      code: '2026-2027',
-      name: '2026–2027 Eğitim-Öğretim Yılı',
-      isCurrent: true,
-      startDate: '2026-09-07',
-      endDate: '2027-06-18',
-    },
-  ];
+  let _selectedViewingYearBySchool = {};
 
-  function getAcademicYearStorageKey(schoolId = getActiveSchoolId()) {
-    return `odis_active_academic_year_${schoolId}`;
+  function normalizeAcademicYear(raw) {
+    if (!raw) return null;
+    const isCurrentNum = raw.isCurrent === true || raw.isCurrent === 1 || raw.isCurrent === '1' || raw.is_current === 1 || raw.is_current === '1';
+    const isActiveNum = raw.active === undefined ? true : (raw.active === true || raw.active === 1 || raw.active === '1');
+    const code = String(raw.code || '').trim();
+    const label = String(raw.label || raw.name || (code ? `${code} Eğitim-Öğretim Yılı` : '')).trim();
+    return {
+      ...raw,
+      id: raw.id,
+      schoolId: raw.schoolId || raw.school_id || getActiveSchoolId(),
+      code,
+      label,
+      name: label,
+      isCurrent: Boolean(isCurrentNum),
+      active: Boolean(isActiveNum),
+      startDate: raw.startDate || raw.start_date || '',
+      endDate: raw.endDate || raw.end_date || '',
+    };
   }
 
-  async function getAllAcademicYears(schoolId = getActiveSchoolId()) {
-    try {
-      const all = await Database.getAll(Database.STORES.ACADEMIC_YEARS);
-      const schoolYears = all.filter(y => y.schoolId === schoolId);
-      if (schoolYears.length > 0) {
-        return schoolYears.sort((a, b) => b.code.localeCompare(a.code));
-      }
-    } catch (e) {
-      console.warn('Error reading academic_years store:', e);
-    }
-    return DEFAULT_ACADEMIC_YEARS.filter(y => y.schoolId === schoolId);
+  async function getAllAcademicYears(_ignoredSchoolId) {
+    if (typeof window === 'undefined' || !window.ApiClient) return [];
+    const res = await window.ApiClient.get('academic-years/index.php');
+    const rows = Array.isArray(res?.academicYears) ? res.academicYears : [];
+    return rows
+      .map(normalizeAcademicYear)
+      .filter(Boolean)
+      .sort((a, b) => String(b.code || '').localeCompare(String(a.code || '')));
   }
 
-  async function getActiveAcademicYear(schoolId = getActiveSchoolId()) {
-    const years = await getAllAcademicYears(schoolId);
-    if (!years || years.length === 0) {
-      return {
-        id: `ay_${schoolId}_current`,
-        schoolId,
-        code: '2026-2027',
-        name: '2026–2027 Eğitim-Öğretim Yılı',
-        isCurrent: true,
-      };
-    }
+  async function getActiveAcademicYear(_ignoredSchoolId) {
+    const years = await getAllAcademicYears();
+    if (!years || years.length === 0) return null;
 
-    const savedId = localStorage.getItem(getAcademicYearStorageKey(schoolId));
-    if (savedId) {
-      const match = years.find(y => y.id === savedId);
+    const schoolId = getActiveSchoolId() || '_default';
+    const viewingId = _selectedViewingYearBySchool[schoolId];
+    if (viewingId) {
+      const match = years.find(y => y.id === viewingId);
       if (match) return match;
+      delete _selectedViewingYearBySchool[schoolId];
     }
 
     const currentYear = years.find(y => y.isCurrent);
     return currentYear || years[0];
   }
 
-  async function getActiveAcademicYearId(schoolId = getActiveSchoolId()) {
-    const year = await getActiveAcademicYear(schoolId);
-    return year.id;
+  async function getActiveAcademicYearId(_ignoredSchoolId) {
+    const year = await getActiveAcademicYear();
+    return year ? year.id : null;
   }
 
-  async function setActiveAcademicYear(yearId, schoolId = getActiveSchoolId()) {
-    localStorage.setItem(getAcademicYearStorageKey(schoolId), yearId);
-    const years = await getAllAcademicYears(schoolId);
-    const selected = years.find(y => y.id === yearId);
-
-    try {
-      for (const y of years) {
-        const shouldBeCurrent = (y.id === yearId);
-        if (y.isCurrent !== shouldBeCurrent) {
-          y.isCurrent = shouldBeCurrent;
-          await Database.put(Database.STORES.ACADEMIC_YEARS, y);
-        }
-      }
-    } catch (e) {
-      console.warn('Error updating academic years store isCurrent:', e);
-    }
-
-    if (window.Audit) {
-      await window.Audit.log({
-        action: 'SWITCH_ACADEMIC_YEAR',
-        entityType: 'academic_year',
-        entityId: yearId,
-        details: `Aktif eğitim-öğretim yılı değiştirildi: ${selected?.name || yearId}`,
-        schoolId,
+  async function selectViewingAcademicYear(yearId) {
+    const years = await getAllAcademicYears();
+    const match = years.find(y => y.id === yearId);
+    if (!match) {
+      throw new window.ApiClient.ApiError('Seçilen eğitim-öğretim yılı aktif okulda bulunamadı.', {
+        status: 404,
+        code: 'ACADEMIC_YEAR_NOT_FOUND',
       });
     }
-
-    window.dispatchEvent(new CustomEvent('academicYearChanged', { detail: { yearId, schoolId } }));
+    const schoolId = getActiveSchoolId() || '_default';
+    _selectedViewingYearBySchool[schoolId] = match.id;
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('academicYearChanged', { detail: { yearId: match.id, schoolId } }));
+    }
+    return match;
   }
 
-  async function createAcademicYear(data, schoolId = getActiveSchoolId()) {
-    const year = {
-      id: data.id || 'ay_' + SeedData.generateId(),
-      schoolId,
-      code: data.code.trim(),
-      name: data.name ? data.name.trim() : `${data.code.trim()} Eğitim-Öğretim Yılı`,
-      isCurrent: Boolean(data.isCurrent),
-      startDate: data.startDate || '',
-      endDate: data.endDate || '',
-      createdAt: new Date().toISOString(),
-    };
+  async function setActiveAcademicYear() {
+    window.ApiClient.notImplemented(
+      'AcademicYears',
+      'setActiveYear',
+      'backend/api/academic-years/set-active.php endpointi henüz mevcut değil; aktif eğitim yılı veritabanında değiştirilemez.'
+    );
+  }
 
-    if (year.isCurrent) {
-      // Mark others as not current
-      const all = await getAllAcademicYears(schoolId);
-      for (const y of all) {
-        if (y.isCurrent) {
-          y.isCurrent = false;
-          await Database.put(Database.STORES.ACADEMIC_YEARS, y);
-        }
-      }
-    }
+  async function createAcademicYear() {
+    window.ApiClient.notImplemented(
+      'AcademicYears',
+      'create',
+      'backend/api/academic-years/create.php endpointi henüz mevcut değil.'
+    );
+  }
 
-    await Database.put(Database.STORES.ACADEMIC_YEARS, year);
+  async function archiveAcademicYear() {
+    window.ApiClient.notImplemented(
+      'AcademicYears',
+      'archive',
+      'backend/api/academic-years/archive.php endpointi henüz mevcut değil.'
+    );
+  }
 
-    if (year.isCurrent) {
-      localStorage.setItem(getAcademicYearStorageKey(schoolId), year.id);
-    }
-
-    if (window.Audit) {
-      await window.Audit.log({
-        action: 'CREATE_ACADEMIC_YEAR',
-        entityType: 'academic_year',
-        entityId: year.id,
-        details: `Yeni eğitim-öğretim yılı oluşturuldu: ${year.name}`,
-        schoolId,
-      });
-    }
-
-    return year;
+  function clearViewingYearCache() {
+    _selectedViewingYearBySchool = {};
   }
 
   window.AcademicYears = {
     getAll: getAllAcademicYears,
     getActiveYear: getActiveAcademicYear,
     getActiveYearId: getActiveAcademicYearId,
+    selectViewingYear: selectViewingAcademicYear,
     setActiveYear: setActiveAcademicYear,
     create: createAcademicYear,
-    DEFAULT_ACADEMIC_YEARS,
+    archive: archiveAcademicYear,
+    clearViewingYearCache,
   };
 
   /* ============================================================
-     2. STAFF SERVICE (Personel Yönetimi)
+     2. STAFF SERVICE (Henüz Sunucu Endpointi Mevcut Değil)
      ============================================================ */
 
   const ROLE_LABELS = {
@@ -281,77 +192,44 @@
     counselor: 'Rehberlik Servisi',
   };
 
-  async function getAllStaff(schoolId = getActiveSchoolId()) {
-    try {
-      const all = await Database.getAll(Database.STORES.STAFF);
-      return all.filter(s => s.schoolId === schoolId);
-    } catch (e) {
-      console.warn('Error reading staff store:', e);
-      return [];
-    }
+  async function getAllStaff() {
+    window.ApiClient.notImplemented(
+      'Staff',
+      'getAll',
+      'backend/api/staff/index.php endpointi henüz mevcut değil.'
+    );
   }
 
-  async function getStaffById(id) {
-    return Database.get(Database.STORES.STAFF, id);
+  async function getStaffById() {
+    window.ApiClient.notImplemented(
+      'Staff',
+      'getById',
+      'backend/api/staff/index.php endpointi henüz mevcut değil.'
+    );
   }
 
-  async function createStaff(data) {
-    const schoolId = data.schoolId || getActiveSchoolId();
-    const staff = {
-      id: data.id || 'staff_' + SeedData.generateId(),
-      schoolId,
-      fullName: data.fullName.trim(),
-      branch: data.branch ? data.branch.trim() : 'Genel',
-      role: data.role || 'teacher',
-      phone: data.phone ? data.phone.trim() : '',
-      email: data.email ? data.email.trim() : '',
-      status: data.status || 'active',
-      dutyDay: data.dutyDay || 'Pazartesi',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    await Database.put(Database.STORES.STAFF, staff);
-
-    await Audit.log({
-      action: 'CREATE_STAFF',
-      entityType: 'staff',
-      entityId: staff.id,
-      details: `${staff.fullName} (${ROLE_LABELS[staff.role] || staff.role}) personeli eklendi.`,
-      schoolId,
-    });
-
-    return staff;
+  async function createStaff() {
+    window.ApiClient.notImplemented(
+      'Staff',
+      'create',
+      'backend/api/staff/create.php endpointi henüz mevcut değil.'
+    );
   }
 
-  async function updateStaff(id, updates) {
-    const existing = await getStaffById(id);
-    if (!existing) throw new Error('Personel bulunamadı.');
-
-    const updated = {
-      ...existing,
-      ...updates,
-      updatedAt: new Date().toISOString(),
-    };
-
-    await Database.put(Database.STORES.STAFF, updated);
-
-    await Audit.log({
-      action: 'UPDATE_STAFF',
-      entityType: 'staff',
-      entityId: id,
-      details: `${updated.fullName} personel bilgileri güncellendi.`,
-      schoolId: updated.schoolId,
-    });
-
-    return updated;
+  async function updateStaff() {
+    window.ApiClient.notImplemented(
+      'Staff',
+      'update',
+      'backend/api/staff/update.php endpointi henüz mevcut değil.'
+    );
   }
 
-  async function toggleStaffStatus(id) {
-    const staff = await getStaffById(id);
-    if (!staff) return null;
-    const newStatus = staff.status === 'active' ? 'passive' : 'active';
-    return updateStaff(id, { status: newStatus });
+  async function toggleStaffStatus() {
+    window.ApiClient.notImplemented(
+      'Staff',
+      'toggleStatus',
+      'backend/api/staff/toggle-status.php endpointi henüz mevcut değil.'
+    );
   }
 
   window.Staff = {
@@ -364,43 +242,22 @@
   };
 
   /* ============================================================
-     3. AUDIT TRAIL SERVICE (Denetim İzi & Güvenlik Günlüğü)
+     3. AUDIT TRAIL SERVICE (Sunucu Salt-Okunur Denetim İzi)
      ============================================================ */
 
-  async function logAudit(entry) {
-    try {
-      const user = Auth.getCurrentUser();
-      const schoolId = entry.schoolId || getActiveSchoolId();
-      const log = {
-        id: 'audit_' + SeedData.generateId(),
-        schoolId,
-        userId: user?.username || 'system',
-        userName: user?.displayName || 'Sistem',
-        userRole: user?.role || 'system',
-        action: entry.action || 'GENERAL_ACTION',
-        entityType: entry.entityType || 'general',
-        entityId: entry.entityId || null,
-        details: entry.details || '',
-        timestamp: new Date().toISOString(),
-      };
-      await Database.put(Database.STORES.AUDIT_LOGS, log);
-      return log;
-    } catch (e) {
-      console.warn('Audit logging failed:', e);
-      return null;
-    }
+  async function logAudit() {
+    window.ApiClient.notImplemented(
+      'Audit',
+      'log',
+      'Denetim kayıtları istemciden yazılamaz; tüm audit kayıtları yalnızca PHP backend tarafından üretilir.'
+    );
   }
 
-  async function getAuditLogs(schoolId = getActiveSchoolId(), limit = 100) {
-    try {
-      const all = await Database.getAll(Database.STORES.AUDIT_LOGS);
-      const filtered = all.filter(l => !schoolId || l.schoolId === schoolId);
-      filtered.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-      return filtered.slice(0, limit);
-    } catch (e) {
-      console.warn('Error reading audit logs:', e);
-      return [];
-    }
+  async function getAuditLogs(arg1 = 50, arg2) {
+    const rawLimit = typeof arg1 === 'number' ? arg1 : (typeof arg2 === 'number' ? arg2 : 50);
+    const limit = Math.min(100, Math.max(1, Number(rawLimit) || 50));
+    const res = await window.ApiClient.get('audit/index.php', { limit });
+    return Array.isArray(res?.auditLogs) ? res.auditLogs : [];
   }
 
   window.Audit = {
@@ -572,13 +429,13 @@
   }
 
   /**
-   * Step 3: Validate and categorize Student rows against current school
+   * Step 3: Validate and categorize Student rows against backend API
    */
-  async function validateStudentsImport(rows, mapping, schoolId = getActiveSchoolId()) {
-    const existingStudents = await Database.getAll(Database.STORES.STUDENTS);
-    const schoolExisting = existingStudents.filter(s => s.schoolId === schoolId);
+  async function validateStudentsImport(rows, mapping, _ignoredSchoolId) {
+    const schoolId = getActiveSchoolId();
+    const existingStudents = await window.Students.getAll();
     const existingNoMap = {};
-    schoolExisting.forEach(s => existingNoMap[s.studentNo] = s);
+    existingStudents.forEach(s => { existingNoMap[s.studentNo] = s; });
 
     const validNew = [];
     const validUpdates = [];
@@ -617,21 +474,17 @@
         firstName: rawFirst,
         lastName: rawLast,
         class: rawClass.toUpperCase(),
-        schoolId,
-        avatarColor: SeedData.getAvatarColor(`${rawFirst} ${rawLast}`),
+        avatarColor: typeof SeedData !== 'undefined' ? SeedData.getAvatarColor(`${rawFirst} ${rawLast}`) : '#2563eb',
         errors,
       };
 
       if (errors.length > 0) {
         rejected.push(item);
       } else if (existingNoMap[rawNo]) {
-        // Will update existing
         item.id = existingNoMap[rawNo].id;
         item.isUpdate = true;
         validUpdates.push(item);
       } else {
-        // Brand new
-        item.id = SeedData.generateId();
         item.isUpdate = false;
         validNew.push(item);
       }
@@ -647,147 +500,79 @@
   }
 
   /**
-   * Step 3 (Staff): Validate and categorize Staff rows
+   * Step 3 (Staff): Not supported on backend yet
    */
-  async function validateStaffImport(rows, mapping, schoolId = getActiveSchoolId()) {
-    const existingStaff = await Database.getAll(Database.STORES.STAFF);
-    const schoolExisting = existingStaff.filter(s => s.schoolId === schoolId);
-    const existingNameMap = {};
-    schoolExisting.forEach(s => existingNameMap[s.fullName.toLowerCase()] = s);
+  async function validateStaffImport() {
+    window.ApiClient.notImplemented(
+      'Importer',
+      'validateStaffImport',
+      'backend/api/staff/* endpointleri henüz mevcut değil.'
+    );
+  }
 
-    const validNew = [];
-    const validUpdates = [];
-    const rejected = [];
-    const seenNames = new Set();
+  /**
+   * Step 6: Commit Student Import via PHP Backend API
+   */
+  async function commitStudentImport(validationResult, academicYearId = '') {
+    const validNew = Array.isArray(validationResult?.validNew) ? validationResult.validNew : [];
+    const validUpdates = Array.isArray(validationResult?.validUpdates) ? validationResult.validUpdates : [];
+    const rejected = Array.isArray(validationResult?.rejected) ? validationResult.rejected : [];
 
-    rows.forEach(r => {
-      const rawName = (r[mapping.fullName] || '').trim();
-      const rawBranch = (r[mapping.branch] || '').trim() || 'Genel';
-      let rawRole = (r[mapping.role] || '').trim().toLowerCase();
-      const rawPhone = (r[mapping.phone] || '').trim();
-      const rawStatus = (r[mapping.status] || 'aktif').trim().toLowerCase().includes('pasif') ? 'passive' : 'active';
-
-      // Normalize role string (ODİS: Öğretmen, Rehberlik, İdareci)
-      if (rawRole.includes('müdür') || rawRole.includes('idare') || rawRole.includes('yonetim')) rawRole = 'admin';
-      else if (rawRole.includes('rehber') || rawRole.includes('danışman') || rawRole.includes('psikolog')) rawRole = 'counselor';
-      else rawRole = 'teacher';
-
-      const errors = [];
-      if (!rawName) errors.push('Personel ad soyad eksik.');
-
-      if (rawName) {
-        if (seenNames.has(rawName.toLowerCase())) {
-          errors.push(`Dosya içinde aynı isimli mükerrer personel (${rawName}).`);
-        } else {
-          seenNames.add(rawName.toLowerCase());
-        }
+    let targetYearId = academicYearId || validationResult?.academicYearId || '';
+    if (!targetYearId && typeof window !== 'undefined' && window.AcademicYears) {
+      try {
+        targetYearId = await window.AcademicYears.getActiveYearId() || '';
+      } catch {
+        targetYearId = '';
       }
+    }
 
-      const item = {
-        _rowIndex: r._originalRowIndex,
-        fullName: rawName,
-        branch: rawBranch,
-        role: rawRole,
-        phone: rawPhone,
-        status: rawStatus,
-        schoolId,
-        errors,
-      };
+    let insertedCount = 0;
+    let updatedCount = 0;
+    const serverErrors = [];
 
-      if (errors.length > 0) {
-        rejected.push(item);
-      } else if (existingNameMap[rawName.toLowerCase()]) {
-        item.id = existingNameMap[rawName.toLowerCase()].id;
-        item.isUpdate = true;
-        validUpdates.push(item);
-      } else {
-        item.id = 'staff_' + SeedData.generateId();
-        item.isUpdate = false;
-        validNew.push(item);
+    if (validNew.length > 0) {
+      const batchPayload = validNew.map(item => ({
+        studentNo: item.studentNo,
+        firstName: item.firstName,
+        lastName: item.lastName,
+        class: item.class,
+      }));
+      const importRes = await window.Students.importBatch(batchPayload, targetYearId);
+      insertedCount = Number(importRes?.importedCount || 0);
+      if (Array.isArray(importRes?.errors)) {
+        serverErrors.push(...importRes.errors);
       }
-    });
+    }
+
+    for (const item of validUpdates) {
+      await window.Students.update(item.id, {
+        firstName: item.firstName,
+        lastName: item.lastName,
+        class: item.class,
+      });
+      updatedCount += 1;
+    }
 
     return {
-      totalRows: rows.length,
-      validNew,
-      validUpdates,
-      rejected,
-      schoolId,
+      success: true,
+      insertedCount,
+      updatedCount,
+      rejectedCount: rejected.length + serverErrors.length,
+      errors: serverErrors,
+      totalProcessed: insertedCount + updatedCount,
     };
   }
 
   /**
-   * Step 6: Commit Student Import with Audit Trail
+   * Step 6 (Staff): Not supported on backend yet
    */
-  async function commitStudentImport(validationResult) {
-    const { validNew, validUpdates, rejected, schoolId } = validationResult;
-    const toInsert = [...validNew, ...validUpdates].map(item => ({
-      id: item.id,
-      studentNo: item.studentNo,
-      firstName: item.firstName,
-      lastName: item.lastName,
-      class: item.class,
-      schoolId: item.schoolId || schoolId,
-      avatarColor: item.avatarColor,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }));
-
-    if (toInsert.length > 0) {
-      await Database.bulkPut(Database.STORES.STUDENTS, toInsert);
-    }
-
-    await Audit.log({
-      action: 'IMPORT_XLSX_STUDENTS',
-      entityType: 'student',
-      schoolId,
-      details: `Öğrenci XLSX aktarımı tamamlandı. ${validNew.length} yeni eklendi, ${validUpdates.length} güncellendi, ${rejected.length} hatalı satır atlandı.`,
-    });
-
-    return {
-      success: true,
-      insertedCount: validNew.length,
-      updatedCount: validUpdates.length,
-      rejectedCount: rejected.length,
-      totalProcessed: toInsert.length,
-    };
-  }
-
-  /**
-   * Step 6 (Staff): Commit Staff Import with Audit Trail
-   */
-  async function commitStaffImport(validationResult) {
-    const { validNew, validUpdates, rejected, schoolId } = validationResult;
-    const toInsert = [...validNew, ...validUpdates].map(item => ({
-      id: item.id,
-      fullName: item.fullName,
-      branch: item.branch,
-      role: item.role,
-      phone: item.phone,
-      status: item.status,
-      schoolId: item.schoolId || schoolId,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }));
-
-    if (toInsert.length > 0) {
-      await Database.bulkPut(Database.STORES.STAFF, toInsert);
-    }
-
-    await Audit.log({
-      action: 'IMPORT_XLSX_STAFF',
-      entityType: 'staff',
-      schoolId,
-      details: `Personel XLSX aktarımı tamamlandı. ${validNew.length} yeni eklendi, ${validUpdates.length} güncellendi, ${rejected.length} satır atlandı.`,
-    });
-
-    return {
-      success: true,
-      insertedCount: validNew.length,
-      updatedCount: validUpdates.length,
-      rejectedCount: rejected.length,
-      totalProcessed: toInsert.length,
-    };
+  async function commitStaffImport() {
+    window.ApiClient.notImplemented(
+      'Importer',
+      'commitStaffImport',
+      'backend/api/staff/import.php endpointi henüz mevcut değil.'
+    );
   }
 
   /**
