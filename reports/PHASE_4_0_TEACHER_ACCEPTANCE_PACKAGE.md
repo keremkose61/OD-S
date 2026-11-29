@@ -55,7 +55,7 @@ ODİS; öğrencileri yargılamayan, cezalandırıcı ve etiketleyici disiplin an
 2. **Öğretmen Ana Sayfası (`#teacher-home`):** Hızlı kategori butonları, son girilen kayıtlar ve öğrenci arama çubuğu.
 3. **Öğrenci Arama Ekranı (`#student-search`):** Ad, soyad, okul numarası ve sınıf filtresiyle anlık dinamik arama.
 4. **Öğrenci Detay Ekranı (`#student-detail`):** Öğrencinin geçmiş düzen kayıtları, davranış gözlemleri, idari işlemler zaman tüneli ve rehberlik sevk geçmişi.
-5. **Rehberlik Servisi Paneli (`#counselor-dashboard`):** Açık vakalar, öncelik düzeyleri, takip tarihleri ve şifrelenmiş seans notları.
+5. **Rehberlik Servisi Paneli (`#counselor-dashboard`):** Açık vakalar, öncelik düzeyleri, takip tarihleri ve rol bazlı erişim korumalı özel seans notları.
 6. **Yönetici Paneli (`#admin-dashboard`):**
    - *Yönetim Özeti:* Günlük ve haftalık durum analitiği.
    - *Tekrar Takip Listesi:* Eşik aşımı yapan öğrencilerin listesi (🟠 / 🔴).
@@ -68,7 +68,7 @@ ODİS; öğrencileri yargılamayan, cezalandırıcı ve etiketleyici disiplin an
 ## 5. GÜVENLİK VE VERİTABANI MİMARİSİ
 
 ### 5.1. Güvenlik Standartları
-- **Session:** `HttpOnly`, `SameSite=Lax`, 30 dk zaman aşımı, IP bağlama.
+- **Session:** `HttpOnly`, `SameSite=Lax`, 30 dk zaman aşımı. IP bağlama uygulanmamıştır (mobil ağ dalgalanmalarında oturum kopmalarını önlemek amacıyla; oturum güvenliği HttpOnly çerezler ve istek başına dinamik CSRF belirteçleri ile sağlanır).
 - **CSRF:** Tüm form ve veri gönderme işlemlerinde `X-CSRF-Token` zorunlu.
 - **XSS & SQL Injection:** PDO Prepared Statements, çift taraflı girdi temizleme (`htmlspecialchars`).
 

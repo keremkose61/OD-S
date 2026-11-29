@@ -90,8 +90,13 @@ if ($repeatOnly) {
 }
 
 if ($query !== '') {
-    $sql .= " AND (s.student_no LIKE :q OR s.first_name LIKE :q OR s.last_name LIKE :q OR CONCAT(s.first_name, ' ', s.last_name) LIKE :q OR r.description LIKE :q)";
-    $params['q'] = '%' . $query . '%';
+    $sql .= " AND (s.student_no LIKE :q1 OR s.first_name LIKE :q2 OR s.last_name LIKE :q3 OR CONCAT(s.first_name, ' ', s.last_name) LIKE :q4 OR r.description LIKE :q5)";
+    $likeQ = '%' . $query . '%';
+    $params['q1'] = $likeQ;
+    $params['q2'] = $likeQ;
+    $params['q3'] = $likeQ;
+    $params['q4'] = $likeQ;
+    $params['q5'] = $likeQ;
 }
 
 $sql .= ' ORDER BY r.recorded_at DESC LIMIT ' . $limit;

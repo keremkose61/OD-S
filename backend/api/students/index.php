@@ -33,8 +33,12 @@ if ($classFilter !== '') {
 }
 
 if ($query !== '') {
-    $sql .= " AND (student_no LIKE :q OR first_name LIKE :q OR last_name LIKE :q OR CONCAT(first_name, ' ', last_name) LIKE :q)";
-    $params['q'] = '%' . $query . '%';
+    $sql .= " AND (student_no LIKE :q1 OR first_name LIKE :q2 OR last_name LIKE :q3 OR CONCAT(first_name, ' ', last_name) LIKE :q4)";
+    $likeQ = '%' . $query . '%';
+    $params['q1'] = $likeQ;
+    $params['q2'] = $likeQ;
+    $params['q3'] = $likeQ;
+    $params['q4'] = $likeQ;
 }
 
 $sql .= ' ORDER BY class_name ASC, last_name ASC, first_name ASC';

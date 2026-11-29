@@ -3,6 +3,22 @@ declare(strict_types=1);
 
 function json_response(array $payload, int $status = 200): never
 {
+    $statusTexts = [
+        200 => 'OK',
+        201 => 'Created',
+        400 => 'Bad Request',
+        401 => 'Unauthorized',
+        403 => 'Forbidden',
+        404 => 'Not Found',
+        405 => 'Method Not Allowed',
+        409 => 'Conflict',
+        419 => 'Authentication Timeout',
+        422 => 'Unprocessable Entity',
+        429 => 'Too Many Requests',
+        500 => 'Internal Server Error',
+    ];
+    $text = $statusTexts[$status] ?? 'Status';
+    header("HTTP/1.1 {$status} {$text}", true, $status);
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store, private');

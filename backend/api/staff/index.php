@@ -36,8 +36,11 @@ if ($extended && in_array($role, ['teacher', 'counselor', 'admin'], true)) {
 }
 
 if ($query !== '') {
-    $sql .= ' AND (name LIKE :q OR branch LIKE :q OR role_label LIKE :q)';
-    $params['q'] = '%' . $query . '%';
+    $sql .= ' AND (name LIKE :q1 OR branch LIKE :q2 OR role_label LIKE :q3)';
+    $likeQ = '%' . $query . '%';
+    $params['q1'] = $likeQ;
+    $params['q2'] = $likeQ;
+    $params['q3'] = $likeQ;
 }
 
 $sql .= ' ORDER BY active DESC, name ASC LIMIT ' . $limit;

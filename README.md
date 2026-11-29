@@ -17,7 +17,7 @@
 
 ### 1. Sunucu Tarafı Kimlik Doğrulama (Tek Geçerli Mekanizma)
 - Tüm kimlik doğrulama işlemleri PHP 8.3 backend (`/backend/api/auth/*`) ve MySQL `users` tablosu üzerinden yürütülür.
-- **Oturum Güvenliği:** `HttpOnly`, `SameSite=Lax`, `session.use_strict_mode=1`, `session.use_only_cookies=1`, 32 bayt rastgele entropi ve 1800 saniye (30 dakika) hareketsizlik zaman aşımı.
+- **Oturum Güvenliği:** `HttpOnly`, `SameSite=Lax`, `session.use_strict_mode=1`, `session.use_only_cookies=1`, 32 bayt rastgele entropi ve 1800 saniye (30 dakika) hareketsizlik zaman aşımı. IP bağlama uygulanmamıştır; oturum güvenliği modern standartlara uygun HttpOnly çerezler, SameSite ve istek başına dinamik CSRF belirteçleri ile korunmaktadır.
 - **CSRF Koruması:** Giriş, çıkış ve tüm durum değiştiren isteklerde `X-CSRF-Token` başlığı zorunludur ve sunucuda `hash_equals()` ile kriptografik olarak doğrulanır.
 - **Kaba Kuvvet (Brute-Force) Koruması:** `login_attempts` tablosu üzerinden IP ve kullanıcı bazında hız sınırlaması (HTTP 429) uygulanır.
 - **İstemci Depolama Yasağı:** `localStorage` veya `sessionStorage` oturum kanıtı olarak kabul edilmez. Sunucu oturumu sonlandığında tüm korumalı ekranlar anında kilitlenir.
@@ -27,12 +27,12 @@
 - Kullanıcının okul kimliği yalnızca doğrulanmış sunucu oturumundan (`$_SESSION['user']['schoolId']`) okunur; istemciden gönderilen `schoolId` veya `school_id` parametreleri yok sayılır.
 - Farklı bir okulun öğrencisine veya kaydına erişilmeye çalışıldığında bilgi sızıntısını önlemek için `404 Not Found` dönülür.
 
-### 3. Rol Tabanlı Yetkilendirme (RBAC) ve KVKK Rehberlik Gizliliği
+### 3. Rol Tabanlı Yetkilendirme (RBAC) ve Rehberlik Notu Gizliliği
 - **Kullanıcı Rolleri:**
   - `teacher` (Öğretmen): Düzen kaydı oluşturma, iptal talebi gönderme, davranış gözlemi girme, öğrenci arama.
-  - `counselor` (Rehberlik Servisi): Destek vakası açma, genel durum takibi ve **yalnızca rehberliğe özel gizli klinik görüşme notları** (`counseling_session_notes`).
+  - `counselor` (Rehberlik Servisi): Destek vakası açma, genel durum takibi ve **yalnızca rehberliğe özel rol bazlı erişim korumalı görüşme notları** (`counseling_session_notes`). Veritabanında at-rest şifreleme bulunmamakta olup; gizlilik sunucu tarafı RBAC ve API filtreleme katmanlarıyla kesin olarak sağlanır.
   - `admin` (Okul Müdürü / İdareci): Personel yönetimi, akademik yıl yönetimi, okul eşik ayarları, iptal onay/ret kararları, idari işlemler ve genel vaka takibi.
-- **Çift Katmanlı Rehberlik Gizliliği:** Özel psikolojik danışmanlık görüşme notları idarecilerden ve öğretmenlerden tamamen yalıtılmıştır. İdareci öğrenci detayında vakayı görse dahi `privateSessionNotes` alanı idareciye iletilmez. Özel not metinleri denetim kütüklerine (`audit_logs`) veya hata loglarına asla yazılmaz.
+- **Çift Katmanlı Rehberlik Gizliliği:** Özel psikolojik danışmanlık görüşme notları idarecilerden ve öğretmenlerden rol bazlı API filtresiyle tamamen yalıtılmıştır. İdareci öğrenci detayında vakayı görse dahi `privateSessionNotes` alanı idareciye iletilmez (undefined/gizli). Özel not metinleri denetim kütüklerine (`audit_logs`) veya hata loglarına asla yazılmaz.
 
 ### 4. Dinamik Eşik Motoru ve Objektif İzleme
 - **8 Düzen Kategorisi:** `kilik-kiyafet`, `sac`, `sakal`, `arma`, `makyaj`, `aksesuar`, `gec-gelme`, `diger`.
