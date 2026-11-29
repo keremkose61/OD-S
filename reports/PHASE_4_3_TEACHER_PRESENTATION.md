@@ -105,10 +105,11 @@
 ### SLAYT 10: Veri Güvenliği ve Rol Tabanlı Yetkilendirme
 - **Güvenlik Prensipleri:**
   - Her okul kendi bağımsız veri havuzunda çalışır; başka okulun verisine erişilemez (Multi-Tenant).
-  - HttpOnly ve SameSite çerezler, CSRF token koruması.
+  - HttpOnly ve SameSite=Lax çerezler, dinamik CSRF token koruması.
+  - Rehberlik özel seans notları rol tabanlı erişim kontrolü (RBAC) ile izole edilir; idare ve öğretmene sunucu katmanında filtrelenir.
   - Sisteme yetkisiz erişim denemeleri audit log'lara kaydedilir.
 - **Konuşmacı Notu:**
-  > "Sistemimiz güvenlik testlerinden başarıyla geçmiştir. Hiçbir öğretmen başka bir personelin yerine işlem yapamaz; her işlemin kimin tarafından, ne zaman yapıldığı kayıt altındadır."
+  > "Sistemimiz otomatik teknik güvenlik testlerinden başarıyla geçmiştir. Rehberlik görüşme notları rol bazlı yetkilendirme (RBAC) ile sunucu düzeyinde öğretmen ve idarecilere tamamen kapatılmıştır. Hiçbir öğretmen başka bir personelin yerine işlem yapamaz; her işlemin kimin tarafından, ne zaman yapıldığı kayıt altındadır."
 
 ---
 
