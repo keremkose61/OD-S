@@ -299,7 +299,8 @@ test('TEACHER-VAL 05: Personel yönetimi ve aktif/pasif statü değişimi', asyn
 test('TEACHER-VAL 06: Akademik dönem yönetimi (Oluşturma ve aktif yapma)', async () => {
   const admin = await loginUser(TEST_CONFIG.admin);
 
-  const startYear = 2030 + Math.floor(Math.random() * 40);
+  // Benzersiz bir yıl kodu üret (2200..2699)
+  const startYear = 2200 + Math.floor((Date.now() / 1000) % 400);
   const code = `${startYear}-${startYear + 1}`;
   const createRes = await fetch(`${BASE_URL}/academic-years/create.php`, {
     method: 'POST',
