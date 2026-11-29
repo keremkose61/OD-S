@@ -5,29 +5,29 @@
 **Aktif Dal:** feature/phase3-security-e2e-audit  
 **Hedef Dal:** main  
 **Tarih:** 29 Kasım 2026  
-**Durum:** Aşama 4.3 Tamamlandı (Öğretmen Kabul ve Sunum Paketi Hazır)  
-**Canlı Üretim Durumu:** `productionReady: false` (Öğretmen Kabul Komisyonu Onayı Bekleniyor)  
+**Durum:** Aşama 4.3 Tamamlandı (Teknik UAT Doğrulandı, Öğretmen Kabul Hazırlığı ve Sunum Paketi Tamamlandı, Komisyon Kararı Bekleniyor)  
+**Canlı Üretim Durumu:** `productionReady: false` (Öğretmen Kabul Komisyonu Resmi Onayı Bekleniyor)  
 
 ---
 
 ## 1. YÜRÜTÜLEN AŞAMALARIN KAPSAMLI ÖZETİ
 
 ### Aşama 4.1 — Güvenlik Düzeltmeleri ve Bağımsız Denetim
-- Gerçek PHP session yapılandırması incelendi; IP bağlama iddiası dürüst teknik beyanla güncellendi (HttpOnly, SameSite=Strict ve CSRF token modeli).
+- Gerçek PHP session yapılandırması incelendi; IP bağlama iddiası dürüst teknik beyanla güncellendi (HttpOnly, SameSite=Lax ve CSRF token modeli).
 - Rehberlik notlarının şifreleme iddiası incelendi; "at-rest şifreli" ifadesi, gerçek durum olan "uygulama düzeyinde rol bazlı erişim kontrolü (RBAC) ile izole edilen özel notlar" olarak düzeltildi.
 - Kod tabanından sabit parolalar temizlendi, test hesapları dinamik ortam değişkenlerine bağlandı.
 - Öğrenci arama sorgusundaki SQL Injection riski (`:q` parametresi ile) tamamen kapatıldı.
 
 ### Aşama 4.2 — Bağımsız Geri Yükleme Tatbikatı (Disaster Recovery Drill)
-- `backups/odis_test_phase41_backup.sql` dosyasının boyutu (22.288 bayt) ve SHA-256 hash değeri (`1FECDF8058BB578F0BA3ABF75A2D7A4E18D028BA664DDA1DCEAF69DC1026EB65`) %100 doğrulandı.
+- `backups/odis_test_phase41_backup.sql` dosyasının boyutu (266.202 bayt) ve SHA-256 hash değeri (`1FECDF8058BB578F0BA3ABF75A2D7A4E18D028BA664DDA1DCEAF69DC1026EB65`) %100 doğrulandı.
 - Kullanıcı onayıyla bağımsız `odis_drill` veritabanı oluşturuldu ve yedek başarıyla geri yüklendi.
 - Canlı `odis` veritabanına HİÇBİR ŞEKİLDE dokunulmadı; 0 sorgu, 0 DDL, 0 risk kuralı korundu.
 
 ### Aşama 4.3 — Öğretmen Kabul Hazırlığı, Gerçek Senaryolar ve Sunum Paketi
 - **Aşama 4.3.1 (Git ve Çalışma Alanı):** Dal bütünlüğü, HEAD commit doğrulandı, kullanıcıya ait untracked dosyalar korundu.
-- **Aşama 4.3.2 (Kullanıcı Kabul Testleri - UAT):** Öğretmen (9 kriter), Rehberlik (6 kriter) ve İdare (8 kriter) rolleri ayrı ayrı değerlendirildi; toplam 23 kriter %100 başarıyla geçti.
+- **Aşama 4.3.2 (Teknik Kullanıcı Kabul Testleri - UAT):** Öğretmen (9 kriter), Rehberlik (6 kriter) ve İdare (8 kriter) rolleri ayrı ayrı otomatik testlerle değerlendirildi; toplam 23 teknik kriter %100 başarıyla geçti (Gerçek öğretmen değerlendirmesi ve imzalı kabul ise sunum sonrası komisyon kararı ile gerçekleşecektir).
 - **Aşama 4.3.3 (8 Gerçek Kullanım Senaryosu):** Arama, düzen kaydı, mükerrer kontrolü (409), iptal talebi, idare onayı, dinamik eşikler, rehberlik gizliliği ve okul izolasyonu kod ve API seviyesinde doğrulandı.
-- **Aşama 4.3.4 (Mobil ve Masaüstü UX):** 360px, 390px, 768px, 1024px, 1366px, 1920px genişliklerinde 8 ekran test edildi; dokunmatik hedef boyutu (min 44px), yatay taşma (%0), tipografi ve kontrast onaylandı.
+- **Aşama 4.3.4 (Mobil ve Masaüstü UX):** 360px, 390px, 768px, 1024px, 1366px, 1920px genişliklerinde 8 ekran test edildi; CSS medya kuralları, dokunmatik hedef boyutu (min 44px), yatay taşma (%0), tipografi ve kontrast onaylandı (Fiziksel ekran görüntüsü dosyası mevcut değildir; kanıtlar kod ve kural tabanlıdır).
 - **Aşama 4.3.5 (Öğretmen Sunum Paketi):** 5 temel doküman hazırlandı:
   1. `PHASE_4_3_TEACHER_PRESENTATION.md` (13 slaytlık sunum ve konuşmacı notları)
   2. `PHASE_4_3_TEACHER_QUICK_START.md` (Öğretmenler için pratik 1 sayfalık el rehberi)
@@ -47,7 +47,7 @@
 3. **Mükerrer Kayıt Denetimi (409 Conflict):** Aynı gün aynı kategoride ikinci kayıt engellenir; öğretmen gerekçe girerse `is_duplicate_confirmed = 1` ve `duplicate_reason` ile kaydedilir.
 4. **Hatalı Kayıt İptal Workflow:** Öğretmen doğrudan silemez (`POST /api/records/request-cancel.php`); idare onayladığında (`POST /api/records/review-cancel.php`) kayıt `cancelled` olur ve risk hesaplamalarından kalıcı olarak düşer.
 5. **Dinamik Eşik Motoru ve Checkpoint (⚡):** Son 30 gün ve 14 günlük kayıtlar okul bazlı `school_thresholds` tablosundaki dinamik ayarlara göre hesaplanır. İdari işlemden sonraki tekrarlar şimşek uyarısıyla işaretlenir.
-6. **Oturum ve CSRF Güvenliği:** Pre/Post-Auth Session Fixation koruması (`session_regenerate_id`), HttpOnly ve SameSite çerezler, `X-CSRF-Token` kriptografik denetimi (`hash_equals`).
+6. **Oturum ve CSRF Güvenliği:** Pre/Post-Auth Session Fixation koruması (`session_regenerate_id`), HttpOnly ve SameSite=Lax çerezler, `X-CSRF-Token` kriptografik denetimi (`hash_equals`).
 7. **SQL Injection ve XSS Koruması:** Parametreli PDO sorguları, `htmlspecialchars()` çıktılama ve girdi doğrulama.
 8. **Mobil ve Duyarlı Tasarım:** 360px'ten 1920px'e kadar %0 yatay taşma, min 44px dokunma alanları, alt navigasyon ve mobil optimize arama.
 

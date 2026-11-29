@@ -149,7 +149,7 @@ Tüm güvenlik, regresyon, statik analiz ve canlı API test paketleri sırasıyl
    - Başka bir okulun kaydına erişilmeye çalışıldığında bilgi sızıntısını önlemek için `404 Not Found` yanıtı verilir.
 
 3. **Session ve CSRF Güvenliği:**
-   - Oturum çerezleri `HttpOnly`, `SameSite=Strict` ve `/` path ile korunur.
+   - Oturum çerezleri `HttpOnly`, `SameSite=Lax` ve `/` path ile korunur.
    - Giriş ve çıkışta `session_regenerate_id(true)` çalışarak Session Fixation engellenir.
    - Tüm durum değiştiren (POST) isteklerde CSRF token doğrulaması zorunludur.
 

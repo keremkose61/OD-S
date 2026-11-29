@@ -1,16 +1,20 @@
-# ODİS — Aşama 4.3: Kullanıcı Kabul Testleri (UAT) ve Rol Bazlı Değerlendirme Raporu
+# ODİS — Aşama 4.3: Teknik Kullanıcı Kabul Testleri (UAT) ve Rol Bazlı Değerlendirme Raporu
 
 **Proje:** ODİS — Okul Düzen, Gözlem ve Rehberlik Sistemi  
 **Tarih:** 29 Kasım 2026  
 **Test Ortamı:** Canlı Apache 2.4 + PHP 8.3 + MySQL 8.4 (WampServer - odis_test)  
 **Kapsam:** Öğretmen (`teacher`), Rehberlik Uzmanı (`counselor`), Okul İdarecisi (`admin`)  
-**Durum:** TÜM ROLLER İÇİN %100 PASS  
+**Teknik Test Durumu:** 23 OTOMATİK KABUL KRİTERİ İÇİN %100 PASS  
+**Kullanıcı Kabul Durumu:** Komisyon Sunumu ve Islak İmzalı Değerlendirme Öncesi Teknik Hazırlık Tamamlandı (Öğretmen Heyeti Kararı Bekleniyor)  
 
 ---
 
 ## 1. GİRİŞ VE METODOLOJİ
 
-Bu kullanıcı kabul testi (User Acceptance Testing - UAT) raporu; ODİS platformundaki üç temel kullanıcı rolünün (Öğretmen, Rehberlik Servisi, Okul İdaresi) iş akışlarını, yetki sınırlarını ve güvenlik bariyerlerini bağımsız uçtan uca testlerle denetlemektedir.
+Bu kullanıcı kabul testi (User Acceptance Testing - UAT) raporu; ODİS platformundaki üç temel kullanıcı rolünün (Öğretmen, Rehberlik Servisi, Okul İdaresi) iş akışlarını, yetki sınırlarını ve güvenlik bariyerlerini bağımsız uçtan uca otomatik testlerle denetlemektedir.
+
+> **ÖNEMLİ KAPSAM AYRIMI:**  
+> Bu rapordaki sonuçlar, 23 işlevsel kabul kriterinin canlı API ve tarayıcı otomasyonu üzerinden gerçekleştirilmiş **Teknik UAT Doğrulamasıdır**. Gerçek öğretmen ve idarecilerin sistemi deneyimleyerek imzalayacağı **Öğretmen Kurulu Resmi Kabulü**, hazırlanan sunum paketi ve kabul formu (`PHASE_4_3_TEACHER_ACCEPTANCE_FORM.md`) üzerinden kurul toplantısında karara bağlanacaktır.
 
 ---
 
@@ -62,5 +66,6 @@ Bu kullanıcı kabul testi (User Acceptance Testing - UAT) raporu; ODİS platfor
 
 ## 3. SONUÇ VE ÖZET
 
-- Üç kullanıcı rolü için toplam **23 UAT kriterinin** tamamı canlı test ortamında başarıyla doğrulanmıştır (%100 PASS).
+- Üç kullanıcı rolü için toplam **23 teknik UAT kriterinin** tamamı canlı test ortamında başarıyla doğrulanmıştır (%100 PASS).
 - Rol sınırlarının ihlal edildiği hiçbir durum (yetkisiz işlem, çapraz okul sızıntısı veya yetkisiz özel not okuma) gözlenmemiştir.
+- **Kullanıcı Kabulü Durumu:** Bu rapor teknik ve mimari hazır bulunuşluğu kanıtlamaktadır; nihai öğretmen kabulü ise kurul sunumunun ardından komisyon üyelerinin resmi formu imzalamasıyla kesinleşecektir.
