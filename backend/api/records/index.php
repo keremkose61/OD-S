@@ -22,9 +22,9 @@ $query            = trim((string) ($_GET['q'] ?? ''));
 $mineOnly         = !empty($_GET['mine']) && $_GET['mine'] !== '0' && $_GET['mine'] !== 'false';
 $limit            = min(500, max(1, (int) ($_GET['limit'] ?? 100)));
 
-$hasWorkflow = odis_has_columns($pdo, 'order_records', ['duplicate_reason', 'cancellation_decision', 'cancellation_requested_by_name', 'cancellation_requested_at', 'cancellation_decision_notes']);
+$hasWorkflow = odis_has_columns($pdo, 'order_records', ['duplicate_reason', 'cancellation_decision', 'cancellation_requested_by_name', 'cancellation_requested_at', 'cancellation_decision_notes', 'cancellation_reviewed_by_name', 'cancellation_reviewed_at']);
 $extSelect = $hasWorkflow
-    ? 'r.duplicate_reason AS duplicateReason, r.cancellation_requested_by_name AS cancellationRequestedBy, r.cancellation_requested_at AS cancellationRequestedAt, r.cancellation_decision AS cancellationDecision, r.cancellation_decision_notes AS cancellationDecisionNotes,'
+    ? 'r.duplicate_reason AS duplicateReason, r.cancellation_requested_by_name AS cancellationRequestedBy, r.cancellation_requested_at AS cancellationRequestedAt, r.cancellation_decision AS cancellationDecision, r.cancellation_decision_notes AS cancellationDecisionNotes, r.cancellation_reviewed_by_name AS cancellationReviewedBy, r.cancellation_reviewed_at AS cancellationReviewedAt,'
     : '';
 
 $sql = "SELECT r.id, r.school_id AS schoolId, r.academic_year_id AS academicYearId,
@@ -32,7 +32,7 @@ $sql = "SELECT r.id, r.school_id AS schoolId, r.academic_year_id AS academicYear
                r.description, r.recorded_at AS dateTime, r.created_by_id AS createdById,
                r.created_by_name AS createdBy, r.is_duplicate_confirmed AS isDuplicateConfirmed,
                {$extSelect}
-               r.status, r.cancel_reason AS cancelReason, r.cancelled_at AS cancelledAt,
+               r.status, r.cancel_reason AS cancelReason, r.cancelled_by_name AS cancelledBy, r.cancelled_at AS cancelledAt,
                s.student_no AS studentNo, s.first_name AS firstName, s.last_name AS lastName
         FROM order_records r
         LEFT JOIN students s ON s.id = r.student_id AND s.school_id = r.school_id

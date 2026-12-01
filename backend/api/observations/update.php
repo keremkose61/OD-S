@@ -50,7 +50,9 @@ if ($hasExtended && ($existing['status'] ?? 'active') === 'cancelled') {
 }
 
 $allowedVerification = ['reported', 'investigating', 'verified', 'dismissed'];
-$verificationStatus = trim((string) ($input['verificationStatus'] ?? $existing['verification_status']));
+$verificationAliases = ['observed' => 'verified'];
+$rawVerification     = trim((string) ($input['verificationStatus'] ?? $existing['verification_status']));
+$verificationStatus  = $verificationAliases[$rawVerification] ?? $rawVerification;
 if (!in_array($verificationStatus, $allowedVerification, true)) {
     json_response(['error' => 'Geçersiz gözlem doğrulama durumu.'], 422);
 }

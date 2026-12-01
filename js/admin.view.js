@@ -16,6 +16,9 @@ async function renderAdminDashboard(section) {
   if (typeof window !== 'undefined' && window.Router && !window.Router.enforceViewAccess(window.Router.ROUTES.ADMIN_DASHBOARD, ['admin'])) {
     return;
   }
+  if (typeof Auth === 'undefined' || !Auth.canManageSystem || !Auth.canManageSystem()) {
+    return;
+  }
 
   adminActiveSection = section || 'home';
   const app = document.getElementById('app');
@@ -113,19 +116,22 @@ async function renderAdminDashboard(section) {
               </span>
             </div>
 
-            <!-- Academic Year Context & View Filter (Session Archive Selection) -->
-            <div style="display:flex;align-items:center;gap:6px;background:var(--bg-tertiary);padding:4px 10px;border-radius:var(--radius-lg);border:1px solid var(--border-color)">
+            <!-- Academic Year Context & Management -->
+            <div style="display:flex;align-items:center;gap:6px;background:var(--bg-tertiary);padding:4px 10px;border-radius:var(--radius-lg);border:1px solid var(--border-color);flex-wrap:wrap">
               <span style="font-size:11px;font-weight:700;color:var(--text-muted)">📅 DÖNEM:</span>
               <select id="admin-year-select" class="form-select form-select-sm" style="padding:2px 8px;font-size:12px;font-weight:700;border:none;background:transparent;cursor:pointer">
                 ${allAcademicYears.length > 0 ? allAcademicYears.map(y => `
-                  <option value="${y.id}" ${activeYear && y.id === activeYear.id ? 'selected' : ''}>
+                  <option value="${UI.escapeHtml(y.id)}" ${activeYear && y.id === activeYear.id ? 'selected' : ''}>
                     ${UI.escapeHtml(y.code)} ${y.isCurrent ? '(Aktif)' : '(Arşiv)'}
                   </option>
                 `).join('') : '<option value="">Tanımlı Dönem Yok</option>'}
               </select>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-manage-years" style="padding:2px 8px;font-size:11px;font-weight:700" title="Eğitim-Öğretim Yıllarını Yönet">
+                ⚙️ Dönemler
+              </button>
             </div>
           </div>
-          <div class="admin-topbar-actions" style="display:flex;align-items:center;gap:var(--space-sm)">
+          <div class="admin-topbar-actions" style="display:flex;align-items:center;gap:var(--space-sm);flex-wrap:wrap">
             <button class="btn btn-outline btn-sm" onclick="exportRecordsToCsv()">
               ${UI.Icons.download} CSV İndir
             </button>
@@ -146,18 +152,22 @@ async function renderAdminDashboard(section) {
 
   setupAdminSidebarEvents();
 
-  // Academic year view filter change event (session-only; DB active term endpoint not yet implemented)
+  // Academic year view filter change event (session view selector; server-wide active term managed in modal)
   document.getElementById('admin-year-select')?.addEventListener('change', async (e) => {
     const newYearId = e.target.value;
     if (!newYearId) return;
     try {
       await AcademicYears.selectViewingYear(newYearId);
       const selectedYear = allAcademicYears.find(y => y.id === newYearId);
-      UI.showToast(`Dönem görünümü değiştirildi (sunucu aktif yılı değişmedi): ${selectedYear?.code || newYearId}`, 'info');
+      UI.showToast(`Görüntülenen dönem değiştirildi: ${selectedYear?.code || newYearId}`, 'info');
       await renderAdminDashboard(adminActiveSection);
     } catch (err) {
       UI.showToast(err.message || 'Eğitim dönemi değiştirilemedi.', 'error');
     }
+  });
+
+  document.getElementById('btn-manage-years')?.addEventListener('click', () => {
+    showManageAcademicYearsModal();
   });
 
   await renderAdminSection(adminActiveSection);
@@ -217,6 +227,9 @@ async function renderAdminSection(section) {
     audit: 'Sistem Denetim Günlüğü',
   };
   if (title) title.textContent = titles[section] || 'Yönetim Paneli';
+  if (typeof UI !== 'undefined' && typeof UI.showLoading === 'function') {
+    UI.showLoading(body);
+  }
 
   switch (section) {
     case 'home':
@@ -279,7 +292,7 @@ async function renderAdminHome(container) {
         <div class="stat-info">
           <div class="stat-value">${stats.todayOrderCount}</div>
           <div class="stat-label">Bugünkü Düzen Kaydı</div>
-          <div class="stat-subtext">Aktif dönem (${UI.escapeHtml(activeYear.code)})</div>
+          <div class="stat-subtext">Aktif dönem (${UI.escapeHtml(activeYear?.code || 'Tüm Dönemler')})</div>
         </div>
       </div>
 
@@ -313,10 +326,10 @@ async function renderAdminHome(container) {
 
     <!-- ODİS Tekrar Analizi & Karar Destek Göstergeleri (PDF Bölüm 3, 4, 5, 6) -->
     <div class="card" style="margin-bottom:var(--space-xl);border-left:4px solid var(--accent)">
-      <div class="card-header" style="display:flex;justify-content:space-between;align-items:center">
+      <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--space-sm)">
         <div>
           <span class="card-header-title">📊 ODİS Tekrar Analizi ve Karar Destek Göstergeleri</span>
-          <div style="font-size:var(--font-xs);color:var(--text-muted)">Aktif Eğitim Yılı (${UI.escapeHtml(activeYear.code)}) • Eşik Analizi</div>
+          <div style="font-size:var(--font-xs);color:var(--text-muted)">Aktif Eğitim Yılı (${UI.escapeHtml(activeYear?.code || 'Tüm Dönemler')}) • Eşik Analizi</div>
         </div>
         <button class="btn btn-primary btn-sm" onclick="document.querySelector('.sidebar-nav-item[data-section=\\'repeats\\']')?.click()">
           Takip Listesini Aç ${UI.Icons.chevronRight}
@@ -377,31 +390,12 @@ async function renderAdminHome(container) {
       </div>
     </div>
 
-      <div class="stat-card">
-        <div class="stat-icon green">${UI.Icons.lifeBuoy}</div>
-        <div class="stat-info">
-          <div class="stat-value" style="color:var(--success)">${stats.activeSupportCount}</div>
-          <div class="stat-label">Açık Sevk & Destek</div>
-          <div class="stat-subtext">Rehberlik yönlendirme takibi</div>
-        </div>
-      </div>
-
-      <div class="stat-card">
-        <div class="stat-icon purple" style="background:#f3e8ff;color:#7e22ce">${UI.Icons.messageSquare}</div>
-        <div class="stat-info">
-          <div class="stat-value" style="color:#7e22ce">${stats.totalObservations}</div>
-          <div class="stat-label">Toplam Gözlem</div>
-          <div class="stat-subtext">Bağlamlı davranış bildirimleri</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="content-grid" style="grid-template-columns:1.2fr 1fr;gap:var(--space-xl)">
+    <div class="content-grid content-grid-dashboard" style="gap:var(--space-xl)">
       <!-- Left: Recent Order Records -->
       <div class="card">
         <div class="card-header">
           <div>
-            <span class="card-header-title">${UI.Icons.clock} Son Düzen Kayıtları (${UI.escapeHtml(activeYear.code)})</span>
+            <span class="card-header-title">${UI.Icons.clock} Son Düzen Kayıtları (${UI.escapeHtml(activeYear?.code || 'Tüm Dönemler')})</span>
           </div>
           <button class="btn btn-ghost btn-sm" onclick="document.querySelector('.sidebar-nav-item[data-section=\\'records\\']')?.click()">
             Tümünü Gör ${UI.Icons.chevronRight}
@@ -749,7 +743,7 @@ async function showAddStudentModal(refreshContainer) {
         <label class="form-label" for="new-student-no">Öğrenci Numarası <span style="color:var(--danger)">*</span></label>
         <input type="text" id="new-student-no" class="form-input" placeholder="Örn: 202501" required>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-md)">
+      <div class="form-grid-2">
         <div class="form-group">
           <label class="form-label" for="new-student-fname">Ad <span style="color:var(--danger)">*</span></label>
           <input type="text" id="new-student-fname" class="form-input" placeholder="Örn: Caner" required>
@@ -759,7 +753,7 @@ async function showAddStudentModal(refreshContainer) {
           <input type="text" id="new-student-lname" class="form-input" placeholder="Örn: Bulut" required>
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-md)">
+      <div class="form-grid-2">
         <div class="form-group">
           <label class="form-label" for="new-student-class">Sınıf / Şube <span style="color:var(--danger)">*</span></label>
           <input type="text" id="new-student-class" class="form-input" placeholder="Örn: 10-A" required>
@@ -1811,12 +1805,35 @@ async function renderAdminAudit(container) {
                     USER_LOGIN: '<span class="badge badge-purple">Giriş Yapıldı</span>',
                     USER_LOGOUT: '<span class="badge badge-neutral">Çıkış Yapıldı</span>',
                     CREATE_ORDER_RECORD: '<span class="badge badge-info">Düzen Kaydı</span>',
+                    UPDATE_ORDER_RECORD: '<span class="badge badge-info">Kayıt Güncellendi</span>',
                     CONFIRM_DUPLICATE_RECORD: '<span class="badge badge-warning">Tekrar Onayı</span>',
+                    REQUEST_CANCEL_ORDER_RECORD: '<span class="badge badge-warning">İptal Talebi</span>',
+                    APPROVE_CANCEL_ORDER_RECORD: '<span class="badge badge-danger">İptal Onaylandı</span>',
+                    REJECT_CANCEL_ORDER_RECORD: '<span class="badge badge-neutral">İptal Reddedildi</span>',
+                    CANCEL_ORDER_RECORD: '<span class="badge badge-danger">Kayıt İptal</span>',
+                    CREATE_OBSERVATION: '<span class="badge badge-purple">Gözlem Eklendi</span>',
+                    UPDATE_OBSERVATION: '<span class="badge badge-purple">Gözlem Güncellendi</span>',
+                    CANCEL_OBSERVATION: '<span class="badge badge-danger">Gözlem İptal</span>',
+                    CREATE_SUPPORT_CASE: '<span class="badge badge-info">Destek Açıldı</span>',
+                    UPDATE_SUPPORT_STATUS: '<span class="badge badge-info">Destek Güncellendi</span>',
+                    CREATE_ADMIN_ACTION: '<span class="badge badge-warning">İdari İşlem</span>',
+                    UPDATE_ADMIN_ACTION: '<span class="badge badge-warning">İşlem Güncellendi</span>',
+                    CANCEL_ADMIN_ACTION: '<span class="badge badge-danger">İşlem İptal</span>',
+                    IMPORT_STUDENTS: '<span class="badge badge-success">Toplu Öğrenci</span>',
+                    IMPORT_STAFF: '<span class="badge badge-success">Toplu Personel</span>',
                     IMPORT_XLSX_STUDENTS: '<span class="badge badge-success">XLSX Öğrenci</span>',
                     IMPORT_XLSX_STAFF: '<span class="badge badge-success">XLSX Personel</span>',
                     CREATE_STUDENT: '<span class="badge badge-primary">Öğrenci Eklendi</span>',
                     UPDATE_STUDENT: '<span class="badge badge-neutral">Öğrenci Güncellendi</span>',
+                    DELETE_STUDENT: '<span class="badge badge-danger">Öğrenci Pasif</span>',
                     CREATE_STAFF: '<span class="badge badge-primary">Personel Eklendi</span>',
+                    UPDATE_STAFF: '<span class="badge badge-neutral">Personel Güncellendi</span>',
+                    CREATE_ACADEMIC_YEAR: '<span class="badge badge-primary">Dönem Eklendi</span>',
+                    SWITCH_ACADEMIC_YEAR: '<span class="badge badge-warning">Aktif Yıl Değişti</span>',
+                    ARCHIVE_ACADEMIC_YEAR: '<span class="badge badge-neutral">Dönem Arşivlendi</span>',
+                    RESTORE_ACADEMIC_YEAR: '<span class="badge badge-success">Dönem Açıldı</span>',
+                    UPDATE_THRESHOLDS: '<span class="badge badge-warning">Eşikler Güncellendi</span>',
+                    RESET_THRESHOLDS: '<span class="badge badge-neutral">Eşikler Sıfırlandı</span>',
                     SWITCH_SCHOOL: '<span class="badge badge-warning">Okul Değişti</span>',
                     EXPORT_REPORT_EXCEL: '<span class="badge badge-neutral">Excel İndirildi</span>',
                   };
@@ -1825,9 +1842,9 @@ async function renderAdminAudit(container) {
                       <td style="white-space:nowrap;font-size:var(--font-xs)">${UI.formatDateTime(l.timestamp)}</td>
                       <td><strong>${UI.escapeHtml(l.userName || l.userId)}</strong></td>
                       <td><span class="badge badge-neutral">${UI.escapeHtml(l.userRole || '—')}</span></td>
-                      <td>${actionBadges[l.action] || `<span class="badge badge-neutral">${l.action}</span>`}</td>
+                      <td>${actionBadges[l.action] || `<span class="badge badge-neutral">${UI.escapeHtml(l.action || '—')}</span>`}</td>
                       <td style="font-size:var(--font-xs);color:var(--text-secondary);max-width:350px">
-                        ${UI.escapeHtml(l.details || '—')}
+                        ${UI.escapeHtml(l.detailsText || l.details || '—')}
                       </td>
                     </tr>
                   `;
@@ -2157,13 +2174,13 @@ async function renderAdminCancellations(container) {
                       <td style="white-space:nowrap;font-size:var(--font-xs)">${UI.formatDateTime(r.dateTime)}</td>
                       <td>
                         <strong>${s ? UI.escapeHtml(s.firstName + ' ' + s.lastName) : 'Öğrenci'}</strong>
-                        <div style="font-size:11px;color:var(--text-muted)">No: ${s ? s.studentNo : '—'} • ${s ? s.class : '—'}</div>
+                        <div style="font-size:11px;color:var(--text-muted)">No: ${s ? UI.escapeHtml(s.studentNo) : '—'} • ${s ? UI.escapeHtml(s.class) : '—'}</div>
                       </td>
                       <td>${UI.getCategoryBadge(r.category)}</td>
                       <td style="font-size:var(--font-xs)">${UI.escapeHtml(r.createdBy)}</td>
                       <td style="max-width:320px;font-size:var(--font-xs)">
-                        <strong style="color:#b45309">${UI.escapeHtml(r.cancellationRequest?.requestedBy || 'Öğretmen')}:</strong>
-                        <div style="color:var(--text-primary);margin-top:2px">${UI.escapeHtml(r.cancellationRequest?.reason || 'Gerekçe belirtilmedi')}</div>
+                        <strong style="color:#b45309">${UI.escapeHtml(r.cancellationRequestedBy || r.cancellationRequest?.requestedBy || 'Öğretmen')}:</strong>
+                        <div style="color:var(--text-primary);margin-top:2px">${UI.escapeHtml(r.cancelReason || r.cancellationRequest?.reason || 'Gerekçe belirtilmedi')}</div>
                       </td>
                       <td style="text-align:right;white-space:nowrap">
                         <button class="btn btn-sm btn-success" onclick="reviewCancellationAction('${r.id}', true)">
@@ -2208,11 +2225,11 @@ async function renderAdminCancellations(container) {
                   return `
                     <tr style="opacity:0.8">
                       <td style="font-size:var(--font-xs)">${UI.formatDateTime(r.dateTime)}</td>
-                      <td>${s ? UI.escapeHtml(s.firstName + ' ' + s.lastName) : 'Öğrenci'} (${s?.class || ''})</td>
+                      <td>${s ? UI.escapeHtml(s.firstName + ' ' + s.lastName) : 'Öğrenci'} (${UI.escapeHtml(s?.class || '')})</td>
                       <td>${UI.getCategoryBadge(r.category)}</td>
-                      <td style="font-size:var(--font-xs)">${UI.escapeHtml(r.cancellationApproval?.approvedBy || 'İdare')}</td>
+                      <td style="font-size:var(--font-xs)">${UI.escapeHtml(r.cancellationReviewedBy || r.cancelledBy || r.cancellationApproval?.approvedBy || 'İdare')}</td>
                       <td style="font-size:var(--font-xs);color:var(--text-secondary)">
-                        ${UI.escapeHtml(r.cancellationRequest?.reason || r.cancellationApproval?.notes || '—')}
+                        ${UI.escapeHtml(r.cancelReason || r.cancellationDecisionNotes || r.cancellationRequest?.reason || r.cancellationApproval?.notes || '—')}
                       </td>
                       <td><span class="badge badge-cancelled">İptal Edilmiş</span></td>
                     </tr>
@@ -2275,32 +2292,37 @@ async function renderAdminThresholds(container) {
             <h4 style="font-size:var(--font-sm);color:#047857;margin-bottom:var(--space-sm);font-weight:700">
               🟢 Yeşil — Normal Takip Eşikleri
             </h4>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-md);margin-bottom:var(--space-lg)">
+            <div class="form-grid-2" style="margin-bottom:var(--space-lg)">
               <div class="form-group">
                 <label class="form-label">Son 30 Günde Maksimum Kayıt Sayısı</label>
-                <input type="number" id="th-green-max" class="form-input" min="0" max="10" value="${currentThresholds.greenMaxDays30 ?? 2}">
-                <small style="font-size:11px;color:var(--text-muted)">Bu sayının altındaki kayıtlar olağan kabul edilir.</small>
+                <input type="number" id="th-green-max" class="form-input" min="0" max="50" value="${currentThresholds.greenMaxDays30 ?? 2}">
+                <small style="font-size:11px;color:var(--text-muted)">Bu sayının altındaki ve eşit kayıtlar olağan kabul edilir.</small>
+              </div>
+              <div class="form-group">
+                <label class="form-label">İdari İşlem Sonrası İzleme Penceresi (Gün)</label>
+                <input type="number" id="th-post-admin-window" class="form-input" min="1" max="365" value="${currentThresholds.postAdminWindowDays ?? 30}">
+                <small style="font-size:11px;color:var(--text-muted)">İdari işlemden sonraki yeni kayıtların ⚡ olarak işaretlenme süresi.</small>
               </div>
             </div>
 
             <h4 style="font-size:var(--font-sm);color:#c2410c;margin-bottom:var(--space-sm);font-weight:700">
               🟠 Turuncu — Tekrarlayan Durum Eşikleri
             </h4>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-md);margin-bottom:var(--space-lg)">
+            <div class="form-grid-2" style="margin-bottom:var(--space-lg)">
               <div class="form-group">
                 <label class="form-label">Son 30 Günde Min – Maks Kayıt</label>
                 <div style="display:flex;align-items:center;gap:6px">
-                  <input type="number" id="th-orange-min" class="form-input" min="1" max="20" value="${currentThresholds.orangeMinDays30 ?? 3}">
+                  <input type="number" id="th-orange-min" class="form-input" min="1" max="100" value="${currentThresholds.orangeMinDays30 ?? 3}">
                   <span>–</span>
-                  <input type="number" id="th-orange-max" class="form-input" min="1" max="20" value="${currentThresholds.orangeMaxDays30 ?? 5}">
+                  <input type="number" id="th-orange-max" class="form-input" min="1" max="100" value="${currentThresholds.orangeMaxDays30 ?? 5}">
                 </div>
               </div>
               <div class="form-group">
                 <label class="form-label">Aynı Kategoride Tekrar Penceresi ve Sayısı</label>
-                <div style="display:flex;align-items:center;gap:6px">
-                  <input type="number" id="th-orange-cat-days" class="form-input" min="1" max="60" value="${currentThresholds.orangeSameCatDays ?? 14}">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <input type="number" id="th-orange-cat-days" class="form-input" style="max-width:90px" min="1" max="365" value="${currentThresholds.orangeSameCatDays ?? 14}">
                   <span>gün içinde</span>
-                  <input type="number" id="th-orange-cat-count" class="form-input" min="1" max="10" value="${currentThresholds.orangeSameCatCount ?? 3}">
+                  <input type="number" id="th-orange-cat-count" class="form-input" style="max-width:90px" min="1" max="50" value="${currentThresholds.orangeSameCatCount ?? 3}">
                   <span>tekrar</span>
                 </div>
               </div>
@@ -2309,23 +2331,23 @@ async function renderAdminThresholds(container) {
             <h4 style="font-size:var(--font-sm);color:#b91c1c;margin-bottom:var(--space-sm);font-weight:700">
               🔴 Kırmızı — Yoğun Tekrar Eşikleri
             </h4>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-md);margin-bottom:var(--space-lg)">
+            <div class="form-grid-2" style="margin-bottom:var(--space-lg)">
               <div class="form-group">
                 <label class="form-label">Son 30 Günde Minimum Kayıt Sayısı</label>
-                <input type="number" id="th-red-min" class="form-input" min="1" max="30" value="${currentThresholds.redMinDays30 ?? 6}">
+                <input type="number" id="th-red-min" class="form-input" min="1" max="200" value="${currentThresholds.redMinDays30 ?? 6}">
               </div>
               <div class="form-group">
                 <label class="form-label">Aynı Kategoride Tekrar Penceresi ve Sayısı</label>
-                <div style="display:flex;align-items:center;gap:6px">
-                  <input type="number" id="th-red-cat-days" class="form-input" min="1" max="90" value="${currentThresholds.redSameCatDays ?? 30}">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <input type="number" id="th-red-cat-days" class="form-input" style="max-width:90px" min="1" max="365" value="${currentThresholds.redSameCatDays ?? 30}">
                   <span>gün içinde</span>
-                  <input type="number" id="th-red-cat-count" class="form-input" min="1" max="20" value="${currentThresholds.redSameCatCount ?? 5}">
+                  <input type="number" id="th-red-cat-count" class="form-input" style="max-width:90px" min="1" max="100" value="${currentThresholds.redSameCatCount ?? 5}">
                   <span>tekrar</span>
                 </div>
               </div>
             </div>
 
-            <div style="display:flex;gap:var(--space-sm);margin-top:var(--space-md)">
+            <div class="action-buttons-row" style="margin-top:var(--space-md)">
               <button type="submit" class="btn btn-primary btn-lg" id="btn-save-thresholds">
                 ${UI.Icons.check} Eşikleri Kaydet ve Uygula
               </button>
@@ -2341,16 +2363,34 @@ async function renderAdminThresholds(container) {
 
   document.getElementById('thresholds-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const newT = {
-      greenMaxDays30: parseInt(document.getElementById('th-green-max').value, 10) || 2,
-      orangeMinDays30: parseInt(document.getElementById('th-orange-min').value, 10) || 3,
-      orangeMaxDays30: parseInt(document.getElementById('th-orange-max').value, 10) || 5,
-      orangeSameCatDays: parseInt(document.getElementById('th-orange-cat-days').value, 10) || 14,
-      orangeSameCatCount: parseInt(document.getElementById('th-orange-cat-count').value, 10) || 3,
-      redMinDays30: parseInt(document.getElementById('th-red-min').value, 10) || 6,
-      redSameCatDays: parseInt(document.getElementById('th-red-cat-days').value, 10) || 30,
-      redSameCatCount: parseInt(document.getElementById('th-red-cat-count').value, 10) || 5,
+    const parseIntStrict = (id, fallback) => {
+      const parsed = parseInt(document.getElementById(id)?.value ?? '', 10);
+      return Number.isNaN(parsed) ? fallback : parsed;
     };
+    const newT = {
+      greenMaxDays30: parseIntStrict('th-green-max', 2),
+      orangeMinDays30: parseIntStrict('th-orange-min', 3),
+      orangeMaxDays30: parseIntStrict('th-orange-max', 5),
+      orangeSameCatDays: parseIntStrict('th-orange-cat-days', 14),
+      orangeSameCatCount: parseIntStrict('th-orange-cat-count', 3),
+      redMinDays30: parseIntStrict('th-red-min', 6),
+      redSameCatDays: parseIntStrict('th-red-cat-days', 30),
+      redSameCatCount: parseIntStrict('th-red-cat-count', 5),
+      postAdminWindowDays: parseIntStrict('th-post-admin-window', 30),
+    };
+
+    if (newT.orangeMinDays30 <= newT.greenMaxDays30 || newT.orangeMaxDays30 < newT.orangeMinDays30) {
+      UI.showToast('Turuncu alt sınırı yeşil üst sınırından büyük ve maks >= min olmalıdır.', 'warning');
+      return;
+    }
+    if (newT.redMinDays30 <= newT.orangeMaxDays30) {
+      UI.showToast('Kırmızı alt sınırı turuncu üst sınırından büyük olmalıdır.', 'warning');
+      return;
+    }
+    if (newT.redSameCatDays < newT.orangeSameCatDays || newT.redSameCatCount <= newT.orangeSameCatCount) {
+      UI.showToast('Kırmızı kategori penceresi ve sayısı turuncu eşiklerden küçük olamaz.', 'warning');
+      return;
+    }
 
     if (window.StatusEngine) {
       try {
@@ -2449,7 +2489,113 @@ window.debounce = debounce;
 // Global Exports
 window.renderAdminDashboard = renderAdminDashboard;
 window.renderAdminSection = renderAdminSection;
+window.showManageAcademicYearsModal = showManageAcademicYearsModal;
 window.showAddStaffModal = showAddStaffModal;
 window.showAddStudentModal = showAddStudentModal;
 window.showAddActionModal = showAddActionModal;
 window.exportRecordsToCsv = exportRecordsToCsv;
+
+async function showManageAcademicYearsModal() {
+  const allYears = await AcademicYears.getAll({ includeArchived: true }).catch(() => []);
+  const bodyHtml = `
+    <div style="margin-bottom:var(--space-lg)">
+      <div style="font-size:var(--font-xs);color:var(--text-secondary);margin-bottom:var(--space-sm)">
+        Sunucu genelindeki aktif eğitim-öğretim yılını kalıcı değiştirebilir, geçmiş yılları arşivleyebilir veya yeni dönem tanımlayabilirsiniz.
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;max-height:240px;overflow-y:auto">
+        ${allYears.length > 0 ? allYears.map(y => `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--border-color);border-radius:var(--radius-md);background:${y.isCurrent ? '#ecfdf5' : 'var(--bg-secondary)'};flex-wrap:wrap">
+            <div>
+              <strong>${UI.escapeHtml(y.code)}</strong>
+              <span style="font-size:var(--font-xs);color:var(--text-secondary)"> • ${UI.escapeHtml(y.label)}</span>
+              <div>
+                ${y.isCurrent ? '<span class="badge badge-success">Sunucu Aktif Yılı</span>' : ''}
+                ${!y.active ? '<span class="badge badge-neutral">Arşivlenmiş</span>' : ''}
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${(!y.isCurrent && y.active) ? `<button type="button" class="btn btn-primary btn-sm" data-ay-activate="${UI.escapeHtml(y.id)}">Aktif Yap</button>` : ''}
+              ${!y.isCurrent ? `<button type="button" class="btn btn-outline btn-sm" data-ay-archive="${UI.escapeHtml(y.id)}" data-archived="${y.active ? '1' : '0'}">${y.active ? 'Arşivle' : 'Arşivden Çıkar'}</button>` : ''}
+            </div>
+          </div>
+        `).join('') : '<div style="color:var(--text-muted);font-size:var(--font-sm)">Tanımlı eğitim-öğretim yılı bulunamadı.</div>'}
+      </div>
+    </div>
+    <hr style="border:none;border-top:1px solid var(--border-color);margin:var(--space-md) 0">
+    <form id="create-ay-form">
+      <h4 style="font-size:var(--font-sm);font-weight:700;margin-bottom:var(--space-sm)">+ Yeni Eğitim-Öğretim Yılı Ekle</h4>
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label" for="new-ay-code">Yıl Kodu <span style="color:var(--danger)">*</span></label>
+          <input type="text" id="new-ay-code" class="form-input" placeholder="2026-2027" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="new-ay-label">Açıklama</label>
+          <input type="text" id="new-ay-label" class="form-input" placeholder="2026-2027 Eğitim-Öğretim Yılı">
+        </div>
+      </div>
+      <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label" for="new-ay-start">Başlangıç Tarihi</label>
+          <input type="date" id="new-ay-start" class="form-input">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="new-ay-end">Bitiş Tarihi</label>
+          <input type="date" id="new-ay-end" class="form-input">
+        </div>
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:var(--font-xs);margin-bottom:var(--space-sm);cursor:pointer">
+        <input type="checkbox" id="new-ay-current"> Bu yılı sunucu aktif eğitim yılı yap
+      </label>
+      <button type="submit" class="btn btn-primary btn-sm">${UI.Icons.plus} Dönem Oluştur</button>
+    </form>
+  `;
+
+  UI.showModal('Eğitim-Öğretim Yılı Yönetimi', bodyHtml, '<button class="btn btn-outline" onclick="UI.closeModal()">Kapat</button>');
+
+  document.querySelectorAll('[data-ay-activate]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      try {
+        await AcademicYears.setActiveYear(btn.dataset.ayActivate);
+        UI.showToast('Sunucu aktif eğitim-öğretim yılı güncellendi.', 'success');
+        UI.closeModal();
+        await renderAdminDashboard(adminActiveSection);
+      } catch (err) {
+        UI.showToast(err.message || 'Aktif yıl değiştirilemedi.', 'error');
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-ay-archive]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      try {
+        const archiveFlag = btn.dataset.archived === '1';
+        await AcademicYears.archive(btn.dataset.ayArchive, archiveFlag);
+        UI.showToast(archiveFlag ? 'Dönem arşivlendi.' : 'Dönem arşivden çıkarıldı.', 'info');
+        await showManageAcademicYearsModal();
+      } catch (err) {
+        UI.showToast(err.message || 'Arşiv işlemi yapılamadı.', 'error');
+      }
+    });
+  });
+
+  document.getElementById('create-ay-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const code = document.getElementById('new-ay-code')?.value.trim();
+    if (!code) return;
+    try {
+      await AcademicYears.create({
+        code,
+        label: document.getElementById('new-ay-label')?.value.trim() || '',
+        startDate: document.getElementById('new-ay-start')?.value || '',
+        endDate: document.getElementById('new-ay-end')?.value || '',
+        isCurrent: Boolean(document.getElementById('new-ay-current')?.checked),
+      });
+      UI.showToast(`${code} eğitim yılı oluşturuldu.`, 'success');
+      UI.closeModal();
+      await renderAdminDashboard(adminActiveSection);
+    } catch (err) {
+      UI.showToast(err.message || 'Yeni dönem oluşturulamadı.', 'error');
+    }
+  });
+}

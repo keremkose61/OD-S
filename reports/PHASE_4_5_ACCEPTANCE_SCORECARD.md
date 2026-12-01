@@ -41,7 +41,7 @@ Bu kabul cetveli, ODİS sisteminin öğretmen ve idari heyet tarafından nesnel 
 |:---:|---|:---:|:---:|---|
 | 2.1 | Durum renklerinin (Yeşil/Turuncu/Kırmızı) pedagojik netliği | 5 | `[   ]` | |
 | 2.2 | Kayıt eklendiğinde sayaçların ve durum rozetlerinin anında güncellenmesi | 5 | `[   ]` | |
-| 2.3 | Mükerrer kayıt engelleme mekanizmasının (120 sn kuralı) işlerliği | 5 | `[   ]` | |
+| 2.3 | Mükerrer kayıt engelleme mekanizmasının (aynı gün + aynı kategori uyarısı ve onay modalı) işlerliği | 5 | `[   ]` | |
 | 2.4 | Eşik aşımında rehberlik yönlendirme bildiriminin doğru tetiklenmesi | 5 | `[   ]` | |
 | **TOPLAM** | **Kategori 2 Alt Toplamı** | **20** | `[   ]` | |
 

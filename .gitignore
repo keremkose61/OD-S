@@ -28,8 +28,10 @@ scratch/
 # ODİS local backend secrets & overrides
 backend/config/config.local.php
 backend/config/config.test.php
+backend/config/config.demo.php
 config.local.php
 config.test.php
+config.demo.php
 
 # Local databases and runtime data
 data/

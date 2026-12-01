@@ -155,9 +155,13 @@ async function getStudentWithStats(studentId, academicYearId = null) {
     }
   }
 
-  const scopedRecords = Array.isArray(detail.records) ? detail.records : [];
+  const rawRecords = Array.isArray(detail.records) ? detail.records : [];
+  const normalizeRec = (window.Records && typeof window.Records.normalizeRecord === 'function')
+    ? window.Records.normalizeRecord
+    : (r) => r;
+  const scopedRecords = rawRecords.map(normalizeRec);
   const scopedObservations = Array.isArray(detail.observations) ? detail.observations : [];
-  const scopedActions = Array.isArray(detail.actions) ? detail.actions : [];
+  const scopedActions = (Array.isArray(detail.actions) ? detail.actions : []).filter(a => a && a.status !== 'cancelled');
   const rawCases = Array.isArray(detail.cases) ? detail.cases : [];
 
   const isCounselor = typeof Auth !== 'undefined' && typeof Auth.canViewPrivateCounselingNotes === 'function' && Auth.canViewPrivateCounselingNotes();
@@ -175,7 +179,7 @@ async function getStudentWithStats(studentId, academicYearId = null) {
   }
 
   const validFiltered = filteredRecords.filter(r => r.status !== 'cancelled');
-  const activeSupportCases = scopedSupportCases.filter(sc => sc.status !== 'closed' && sc.status !== 'unconfirmed');
+  const activeSupportCases = scopedSupportCases.filter(sc => sc.status !== 'closed' && sc.status !== 'resolved' && sc.status !== 'unconfirmed');
   const last30Days = validFiltered.filter(r => typeof UI !== 'undefined' && UI.isWithinDays ? UI.isWithinDays(r.dateTime, 30) : false).length;
   const lastRecordDate = filteredRecords.length > 0 ? filteredRecords[0].dateTime : null;
 
@@ -290,7 +294,7 @@ async function getActiveSupportStudents() {
     getAllStudents(),
   ]);
 
-  const activeCases = cases.filter(c => c.status !== 'closed' && c.status !== 'unconfirmed');
+  const activeCases = cases.filter(c => c.status !== 'closed' && c.status !== 'resolved' && c.status !== 'unconfirmed');
   const studentMap = {};
   students.forEach(s => { studentMap[s.id] = s; });
 

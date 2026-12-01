@@ -120,16 +120,16 @@
 
 ---
 
-### SENARYO 5: Mükerrer Kayıt Engelleme Kontrolü (120 Saniye Kuralı)
+### SENARYO 5: Mükerrer Kayıt Engelleme Kontrolü (Aynı Gün + Aynı Kategori Kuralı)
 - **Senaryo No:** `SCN-05`
-- **Test Amacı:** Aynı öğrenciye 2 dakika içinde mükerrer/çift kayıt girilmesini engelleyen mekanizmanın sahadaki işlerliğini doğrulamak.
+- **Test Amacı:** Aynı öğrenciye aynı gün içinde aynı kategoride mükerrer/çift kayıt girildiğinde sistemin uyarı verip gerekçesiz istemsiz tekrarı engelleme (ve gerekçe girilirse onaylı kaydetme) mekanizmasının sahadaki işlerliğini doğrulamak.
 - **Gerekli Rol:** Nöbetçi Öğretmen
-- **Başlangıç Koşulları:** SCN-04 kaydı henüz girilmiş öğrenci profili açık.
+- **Başlangıç Koşulları:** SCN-04 kaydı girilmiş öğrenci profili açık.
 - **Uygulama Adımları:**
-  1. Aynı öğrenci için hemen tekrar "Yeni Kayıt Ekle" butonuna basın.
+  1. Aynı öğrenci için aynı gün tekrar "Yeni Düzen Kaydı" ekranını açın.
   2. Aynı kategoriyi seçip tekrar "Kaydet" butonuna tıklayın.
-  3. Sistemin vereceği yanıtı gözlemleyin.
-- **Beklenen Sonuç:** Sistem işlemi engellemeli, "Bu öğrenci için son 2 dakika içinde kayıt girilmiştir" uyarısı vermelidir (HTTP 409).
+  3. Sistemin vereceği uyarı modalını ve isteğe bağlı onay davranışını gözlemleyin.
+- **Beklenen Sonuç:** Sistem işlemi durdurmalı, `HTTP 409 Conflict` / **"Bugün benzer bir kayıt var."** uyarı modalını göstermeli ve ancak kullanıcı gerekçe belirterek "Yine de Kaydet" onayını verirse kaydı tamamlamalıdır.
 - **Gerçekleşen Sonuç:**  
   `[                                                                                        ]`
 - **Başarı / Başarısızlık Alanı:**  

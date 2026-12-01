@@ -57,7 +57,12 @@ async function renderCounselorDashboard() {
 
         <div class="header-right">
           <div class="user-profile-chip" style="background:rgba(255,255,255,0.15)">
-            ${UI.renderAvatar({ firstName: 'Selin', lastName: 'Danışman', avatarColor: '#7c3aed' }, 'avatar-sm')}
+            ${(() => {
+              const nameParts = String(user?.displayName || 'Rehberlik Danışman').trim().split(/\s+/);
+              const firstName = nameParts[0] || 'R';
+              const lastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : '';
+              return UI.renderAvatar({ firstName, lastName, avatarColor: '#7c3aed' }, 'avatar-sm');
+            })()}
             <span>${UI.escapeHtml(user?.displayName || 'Psikolojik Danışman')}</span>
             <button class="btn btn-ghost btn-sm" style="color:#ffffff;padding:4px" data-action="logout" title="Çıkış Yap">
               ${UI.Icons.logOut}

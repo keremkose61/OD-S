@@ -116,7 +116,10 @@ foreach ($students as $idx => $row) {
 // Veritabanına toplu ekleme (Transaction)
 $importedCount = 0;
 if (!empty($validRows)) {
-    $pdo->beginTransaction();
+    $manageTx = !$pdo->inTransaction();
+    if ($manageTx) {
+        $pdo->beginTransaction();
+    }
     try {
         $stmt = $pdo->prepare(
             'INSERT INTO students (id, school_id, academic_year_id, student_no, first_name, last_name, class_name, gender, avatar_color)
@@ -128,8 +131,6 @@ if (!empty($validRows)) {
             $importedCount++;
         }
 
-        $pdo->commit();
-
         write_audit(
             $pdo,
             $user,
@@ -138,9 +139,16 @@ if (!empty($validRows)) {
             null,
             "Toplu öğrenci aktarımı: $importedCount öğrenci başarıyla eklendi."
         );
+
+        if ($manageTx) {
+            $pdo->commit();
+        }
     } catch (Throwable $e) {
-        $pdo->rollBack();
-        json_response(['error' => 'Toplu aktarım sırasında veritabanı hatası oluştu: ' . $e->getMessage()], 500);
+        if ($manageTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('Student import error: ' . $e->getMessage());
+        json_response(['error' => 'Toplu aktarım sırasında veritabanı hatası oluştu.'], 500);
     }
 }
 

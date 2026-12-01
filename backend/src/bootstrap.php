@@ -1,8 +1,20 @@
 <?php
 declare(strict_types=1);
 
+// Never leak PHP warnings/stack traces into JSON API responses.
+ini_set('display_errors', '0');
+ini_set('display_startup_errors', '0');
+
 require_once __DIR__ . '/http.php';
 require_once __DIR__ . '/Database.php';
+
+set_exception_handler(static function (Throwable $e): void {
+    error_log('[ODIS backend] Uncaught exception: ' . $e->getMessage());
+    if (!headers_sent()) {
+        json_response(['error' => 'Beklenmeyen bir sunucu hatası oluştu.'], 500);
+    }
+    exit(1);
+});
 
 $config = require __DIR__ . '/../config/config.php';
 
@@ -44,4 +56,9 @@ if (isset($_SESSION['last_activity']) && time() - (int) $_SESSION['last_activity
 $_SESSION['last_activity'] = time();
 
 // ── Database connection ───────────────────────────────────────────────────────
-$pdo = Database::connection($config);
+try {
+    $pdo = Database::connection($config);
+} catch (Throwable $e) {
+    error_log('[ODIS backend] Database connection failed: ' . $e->getMessage());
+    json_response(['error' => 'Veritabanı bağlantısı kurulamadı.'], 503);
+}

@@ -18,6 +18,43 @@ function mapStudentFields(row) {
   };
 }
 
+function normalizeOrderRecord(r) {
+  if (!r || typeof r !== 'object') return r;
+  const normalized = { ...r };
+
+  const hasCancelReqData =
+    r.status === 'cancellation_requested' ||
+    Boolean(r.cancellationRequestedBy) ||
+    Boolean(r.cancellationRequestedAt) ||
+    Boolean(r.cancelReason);
+
+  if (!normalized.cancellationRequest && hasCancelReqData) {
+    normalized.cancellationRequest = {
+      reason: r.cancelReason || '',
+      requestedBy: r.cancellationRequestedBy || r.createdBy || '',
+      requestedAt: r.cancellationRequestedAt || '',
+    };
+  }
+
+  const hasApprovalData =
+    Boolean(r.cancellationDecision) ||
+    Boolean(r.cancellationDecisionNotes) ||
+    Boolean(r.cancellationReviewedBy) ||
+    Boolean(r.cancelledBy) ||
+    r.status === 'cancelled';
+
+  if (!normalized.cancellationApproval && hasApprovalData) {
+    normalized.cancellationApproval = {
+      decision: r.cancellationDecision || (r.status === 'cancelled' ? 'approved' : ''),
+      notes: r.cancellationDecisionNotes || r.cancelReason || '',
+      approvedBy: r.cancellationReviewedBy || r.cancelledBy || '',
+      approvedAt: r.cancellationReviewedAt || r.cancelledAt || '',
+    };
+  }
+
+  return normalized;
+}
+
 /* ============================================================
    1. DÜZEN MODÜLÜ (Okul Kuralı & Kılık-Kıyafet Kayıtları)
    ============================================================ */
@@ -34,7 +71,7 @@ async function checkSameDayDuplicate(studentId, category) {
     status: 'active',
     limit: 50,
   });
-  const records = Array.isArray(res?.records) ? res.records : [];
+  const records = Array.isArray(res?.records) ? res.records.map(normalizeOrderRecord) : [];
   return records.find(r => typeof UI !== 'undefined' && UI.isToday ? UI.isToday(r.dateTime) : false) || null;
 }
 
@@ -42,16 +79,17 @@ async function checkSameDayDuplicate(studentId, category) {
  * Check multiple categories for same-day duplicates via backend API.
  */
 async function checkMultiDuplicates(studentId, categories = []) {
-  if (!studentId || !Array.isArray(categories) || categories.length === 0) return [];
+  const uniqueCategories = [...new Set((Array.isArray(categories) ? categories : []).map(c => String(c || '').trim()).filter(Boolean))];
+  if (!studentId || uniqueCategories.length === 0) return [];
   const res = await ApiClient.get('records/index.php', {
     student_id: studentId,
     status: 'active',
     limit: 100,
   });
-  const records = Array.isArray(res?.records) ? res.records : [];
+  const records = Array.isArray(res?.records) ? res.records.map(normalizeOrderRecord) : [];
   const duplicates = [];
 
-  for (const cat of categories) {
+  for (const cat of uniqueCategories) {
     const existing = records.find(r =>
       r.category === cat &&
       (typeof UI !== 'undefined' && UI.isToday ? UI.isToday(r.dateTime) : false)
@@ -73,24 +111,27 @@ async function createOrderRecord(data) {
     category: data.category,
     description: data.description || '',
     dateTime: data.dateTime || '',
+    academicYearId: data.academicYearId || '',
     isDuplicateConfirmed: Boolean(data.isDuplicateConfirmed),
     duplicateReason: data.duplicateReason || '',
   };
   const res = await ApiClient.post('records/create.php', payload);
-  return res.record;
+  return normalizeOrderRecord(res.record);
 }
 
 /**
- * Create multiple category records sequentially via backend API.
+ * Create multiple category records sequentially via backend API (deduplicated).
  */
 async function createBatchOrderRecords(data) {
-  const categories = Array.isArray(data.categories) ? data.categories : [data.category];
+  const rawCats = Array.isArray(data.categories) ? data.categories : [data.category];
+  const categories = [...new Set(rawCats.map(c => String(c || '').trim()).filter(Boolean))];
   const results = [];
 
   for (const cat of categories) {
     const rec = await createOrderRecord({
       ...data,
       category: cat,
+      duplicateReason: (data.categoryReasons && data.categoryReasons[cat]) || data.duplicateReason || '',
     });
     results.push(rec);
   }
@@ -159,7 +200,7 @@ async function getMyOrderRecords(_ignoredUserName, _ignoredSchoolId, limit = 20)
     mine: 1,
     limit,
   });
-  return Array.isArray(res?.records) ? res.records : [];
+  return Array.isArray(res?.records) ? res.records.map(normalizeOrderRecord) : [];
 }
 
 /**
@@ -183,7 +224,7 @@ async function getAllOrderRecords(filters = {}) {
   if (filters.query) query.q = filters.query;
 
   const res = await ApiClient.get('records/index.php', query);
-  return Array.isArray(res?.records) ? res.records : [];
+  return Array.isArray(res?.records) ? res.records.map(normalizeOrderRecord) : [];
 }
 
 async function getStudentOrderRecords(studentId) {
@@ -193,7 +234,7 @@ async function getStudentOrderRecords(studentId) {
     include_cancelled: 1,
     limit: 200,
   });
-  return Array.isArray(res?.records) ? res.records : [];
+  return Array.isArray(res?.records) ? res.records.map(normalizeOrderRecord) : [];
 }
 
 async function getTodayOrderCount(_ignoredSchoolId, academicYearId = '') {
@@ -243,6 +284,7 @@ async function getRecordsByCategory(_ignoredSchoolId, academicYearId = '') {
 }
 
 window.Records = {
+  normalizeRecord: normalizeOrderRecord,
   create: createOrderRecord,
   createBatch: createBatchOrderRecords,
   update: updateOrderRecord,
@@ -273,6 +315,9 @@ async function createObservation(data) {
     source: data.source || 'Öğretmen Gözlemi',
     category: data.category || '',
     location: data.location || '',
+    verificationStatus: data.verificationStatus || 'reported',
+    dateTime: data.dateTime || '',
+    needsCounseling: Boolean(data.needsCounseling),
   };
   const res = await ApiClient.post('observations/create.php', payload);
   return res.observation;
@@ -416,8 +461,18 @@ async function updateSupportCaseStatus(id, newStatus, newNotes = '', options = {
   const isCounselor = typeof Auth !== 'undefined' && typeof Auth.canViewPrivateCounselingNotes === 'function' && Auth.canViewPrivateCounselingNotes();
   const statusMap = {
     new: 'open',
-    active: 'in_progress',
+    open: 'open',
+    pending_evaluation: 'in_progress',
+    interview_done: 'in_progress',
+    followup: 'in_progress',
     follow_up: 'in_progress',
+    parent_contact: 'in_progress',
+    plan_created: 'in_progress',
+    referred: 'in_progress',
+    active: 'in_progress',
+    unconfirmed: 'resolved',
+    resolved: 'resolved',
+    closed: 'closed',
   };
   const normalizedStatus = statusMap[newStatus] || newStatus;
 
@@ -428,6 +483,7 @@ async function updateSupportCaseStatus(id, newStatus, newNotes = '', options = {
     adminResultNote: options.adminResultNote || (!isCounselor && newNotes ? newNotes : ''),
     privateNote: isCounselor ? (rawPrivateNote || '') : '',
     followUpDate: options.followUpDate || '',
+    counselorRecommendation: isCounselor ? (options.recommendation || options.counselorRecommendation || '') : '',
   };
 
   return ApiClient.post('support-cases/update.php', payload);

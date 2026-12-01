@@ -934,7 +934,7 @@ async function renderNewRecord(studentId) {
                 <textarea class="form-textarea" id="record-description" placeholder="Örn: Kravat takılmamış, uygunsuz pantolon..." rows="3"></textarea>
               </div>
 
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-md)">
+              <div class="form-grid-2">
                 <div class="form-group">
                   <label class="form-label" for="record-date">Tarih</label>
                   <input type="date" class="form-input" id="record-date" value="${dateValue}">
@@ -950,11 +950,11 @@ async function renderNewRecord(studentId) {
                 <input type="text" class="form-input" id="record-teacher" value="${UI.escapeHtml(Auth.getDisplayName())}" readonly style="background:var(--bg-tertiary)">
               </div>
 
-              <div style="display:flex;gap:var(--space-sm);margin-top:var(--space-lg)">
-                <button type="submit" class="btn btn-success btn-lg" style="flex:1" id="save-record-btn">
+              <div class="action-buttons-row" style="margin-top:var(--space-lg)">
+                <button type="submit" class="btn btn-success btn-lg" id="save-record-btn">
                   ${UI.Icons.check} Kaydet
                 </button>
-                <button type="button" class="btn btn-outline btn-lg" onclick="Router.navigate(Router.ROUTES.STUDENT_CARD, {id:'${student.id}'})">
+                <button type="button" class="btn btn-outline btn-lg" onclick="Router.navigate(Router.ROUTES.STUDENT_CARD, {id:'${UI.escapeHtml(student.id)}'})">
                   İptal
                 </button>
               </div>
@@ -976,7 +976,7 @@ async function renderNewRecord(studentId) {
     opt.addEventListener('click', () => {
       opt.classList.toggle('selected');
       const selectedEls = Array.from(document.querySelectorAll('.category-option.selected'));
-      selectedCategories = selectedEls.map(o => o.dataset.value);
+      selectedCategories = [...new Set(selectedEls.map(o => o.dataset.value).filter(Boolean))];
       selectedCategory = selectedCategories[0] || '';
       document.getElementById('record-category').value = selectedCategory;
       if (selectedCategories.length > 0) {
@@ -993,18 +993,31 @@ async function renderNewRecord(studentId) {
       return;
     }
 
-    const academicYearId = document.getElementById('record-academic-year')?.value || activeYear?.id;
-    const dateVal = document.getElementById('record-date').value;
-    const timeVal = document.getElementById('record-time').value;
-    const dateTime = new Date(`${dateVal}T${timeVal}`).toISOString();
+    const saveBtn = document.getElementById('save-record-btn');
+    if (saveBtn?.disabled) return;
+
+    const academicYearId = document.getElementById('record-academic-year')?.value || activeYear?.id || '';
+    const dateVal = document.getElementById('record-date').value || new Date().toISOString().slice(0, 10);
+    const timeVal = document.getElementById('record-time').value || '09:00';
+    const parsedDt = new Date(`${dateVal}T${timeVal}`);
+    const dateTime = Number.isNaN(parsedDt.getTime()) ? new Date().toISOString() : parsedDt.toISOString();
     const description = document.getElementById('record-description').value.trim();
 
-    // Section 5 & PDF Sayfa 5: Check same-day duplicates for all selected categories
-    const duplicates = await Records.checkMultiDuplicates(student.id, selectedCategories);
+    if (saveBtn) saveBtn.disabled = true;
+
+    let duplicates = [];
+    try {
+      // Section 5 & PDF Sayfa 5: Check same-day duplicates for all selected categories
+      duplicates = await Records.checkMultiDuplicates(student.id, selectedCategories);
+    } catch {
+      duplicates = [];
+    }
+
     const existingDuplicate = duplicates.length > 0 ? duplicates[0].record : null;
     const duplicateCat = duplicates.length > 0 ? duplicates[0].category : selectedCategory;
 
     const executeSave = async (isDuplicate = false, reason = '') => {
+      if (saveBtn) saveBtn.disabled = true;
       try {
         if (selectedCategories.length > 1 && Records.createBatch) {
           await Records.createBatch({
@@ -1034,19 +1047,33 @@ async function renderNewRecord(studentId) {
 
         Router.navigate(Router.ROUTES.STUDENT_CARD, { id: student.id });
       } catch (err) {
+        if (err && err.status === 409 && err.data?.isDuplicateWarning && !isDuplicate) {
+          UI.showDuplicateWarningModal({
+            student,
+            category: duplicateCat,
+            previousRecord: err.data.existingRecord || existingDuplicate || { dateTime, createdBy: Auth.getDisplayName() },
+            onConfirm: (confirmReason) => executeSave(true, confirmReason),
+            onCancel: () => {
+              if (saveBtn) saveBtn.disabled = false;
+            },
+          });
+          return;
+        }
         console.error('Kayıt hatası:', err);
-        UI.showToast('Kayıt eklenirken bir hata oluştu.', 'error');
+        UI.showToast(err?.message || 'Kayıt eklenirken bir hata oluştu.', 'error');
+        if (saveBtn) saveBtn.disabled = false;
       }
     };
 
     if (existingDuplicate) {
+      if (saveBtn) saveBtn.disabled = false;
       UI.showDuplicateWarningModal({
         student,
         category: duplicateCat,
         previousRecord: existingDuplicate,
         onConfirm: (reason) => executeSave(true, reason),
         onCancel: () => {
-          // User canceled, stay on form
+          if (saveBtn) saveBtn.disabled = false;
         },
       });
     } else {
@@ -1123,7 +1150,7 @@ async function renderNewObservation(preselectedStudentId) {
               </div>
 
               <!-- Two Critical v2 Fields: SOURCE & VERIFICATION -->
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-md);background:var(--bg-tertiary);padding:var(--space-md);border-radius:var(--radius-lg);margin-bottom:var(--space-md)">
+              <div class="form-grid-2" style="background:var(--bg-tertiary);padding:var(--space-md);border-radius:var(--radius-lg);margin-bottom:var(--space-md)">
                 <div class="form-group" style="margin-bottom:0">
                   <label class="form-label" for="obs-source">
                     Bilginin Kaynağı <span style="color:var(--danger)">*</span>
@@ -1154,7 +1181,7 @@ async function renderNewObservation(preselectedStudentId) {
               </div>
 
               <!-- Location, Date & Time -->
-              <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:var(--space-md)">
+              <div class="form-grid-3">
                 <div class="form-group">
                   <label class="form-label" for="obs-location">Olay Yeri / Konum</label>
                   <input type="text" class="form-input" id="obs-location" placeholder="Örn: 10-A Sınıfı, Bahçe, Kantin...">
@@ -1186,8 +1213,8 @@ async function renderNewObservation(preselectedStudentId) {
                 </label>
               </div>
 
-              <div style="display:flex;gap:var(--space-sm);margin-top:var(--space-xl)">
-                <button type="submit" class="btn btn-primary btn-lg" style="flex:1" id="save-obs-btn">
+              <div class="action-buttons-row" style="margin-top:var(--space-xl)">
+                <button type="submit" class="btn btn-primary btn-lg" id="save-obs-btn">
                   ${UI.Icons.check} Gözlem Bildirimini Kaydet
                 </button>
                 <button type="button" class="btn btn-outline btn-lg" onclick="history.back()">
@@ -1228,9 +1255,14 @@ async function renderNewObservation(preselectedStudentId) {
 
     if (hasError) return;
 
-    const dateVal = document.getElementById('obs-date').value;
-    const timeVal = document.getElementById('obs-time').value;
-    const dateTime = new Date(`${dateVal}T${timeVal}`).toISOString();
+    const saveObsBtn = document.getElementById('save-obs-btn');
+    if (saveObsBtn?.disabled) return;
+    if (saveObsBtn) saveObsBtn.disabled = true;
+
+    const dateVal = document.getElementById('obs-date').value || new Date().toISOString().slice(0, 10);
+    const timeVal = document.getElementById('obs-time').value || '09:00';
+    const parsedObsDt = new Date(`${dateVal}T${timeVal}`);
+    const dateTime = Number.isNaN(parsedObsDt.getTime()) ? new Date().toISOString() : parsedObsDt.toISOString();
 
     try {
       await Observations.create({
@@ -1249,7 +1281,8 @@ async function renderNewObservation(preselectedStudentId) {
       Router.navigate(Router.ROUTES.STUDENT_CARD, { id: studentSelect.value });
     } catch (err) {
       console.error('Gözlem kaydı hatası:', err);
-      UI.showToast('Gözlem kaydedilirken bir hata oluştu.', 'error');
+      UI.showToast(err?.message || 'Gözlem kaydedilirken bir hata oluştu.', 'error');
+      if (saveObsBtn) saveObsBtn.disabled = false;
     }
   });
 }

@@ -38,7 +38,7 @@ Temel hedef; gerçek öğretmenler, rehberlik uzmanları ve okul yöneticilerind
 Aşama 4.4 paketindeki senaryolar arasındaki çapraz ilişkiler incelenmiş ve şu bulgulara ulaşılmıştır:
 
 1. **SCN-04 (Yeni Kayıt) ve SCN-05 (Mükerrerlik Kontrolü) Uyumu:**
-   - SCN-04'te oluşturulan sentetik gözlem kaydı, hemen ardından SCN-05'te aynı öğrenciye 2 dakika içinde ikinci bir kayıt eklenmek istendiğinde sistemin 120 saniyelik mükerrer kayıt engelini (`409 Conflict`) tetiklemesiyle senkronize çalışmaktadır. Çelişki yoktur.
+   - SCN-04'te oluşturulan sentetik düzen kaydı, ardından SCN-05'te aynı öğrenciye aynı gün içinde aynı kategoriden ikinci bir kayıt eklenmek istendiğinde sistemin **aynı gün + aynı kategori mükerrer kayıt uyarısını (`HTTP 409 Conflict` / "Bugün benzer bir kayıt var." + gerekçeli onay modalı)** tetiklemesiyle senkronize çalışmaktadır. Çelişki yoktur.
 2. **SCN-06 (Öğretmen İptal Talebi) ve SCN-07 (Yönetici Onayı / Yetki Sınırı) Uyumu:**
    - Öğretmenin kaydı doğrudan silememesi, yalnızca "Hatalı Giriş Gerekçesiyle İptal Talebi" oluşturabilmesi ve bu talebin İdareci panelinde incelenmesi kurgusu veri bütünlüğü mimarisiyle tam uyumludur.
 3. **SCN-07 (Rehberlik Gizliliği) Sınırları:**

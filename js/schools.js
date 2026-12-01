@@ -95,9 +95,13 @@
     };
   }
 
-  async function getAllAcademicYears(_ignoredSchoolId) {
+  async function getAllAcademicYears(optionsOrSchoolId) {
     if (typeof window === 'undefined' || !window.ApiClient) return [];
-    const res = await window.ApiClient.get('academic-years/index.php');
+    const includeArchived = Boolean(
+      optionsOrSchoolId && typeof optionsOrSchoolId === 'object' && optionsOrSchoolId.includeArchived
+    );
+    const query = includeArchived ? { include_archived: 1 } : {};
+    const res = await window.ApiClient.get('academic-years/index.php', query);
     const rows = Array.isArray(res?.academicYears) ? res.academicYears : [];
     return rows
       .map(normalizeAcademicYear)

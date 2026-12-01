@@ -18,6 +18,7 @@ $studentId = trim((string) ($input['studentId'] ?? ''));
 $category  = trim((string) ($input['category'] ?? ''));
 $description = trim((string) ($input['description'] ?? ''));
 $dateTime    = trim((string) ($input['dateTime'] ?? ''));
+$academicYearIdInput = trim((string) ($input['academicYearId'] ?? ''));
 $isDuplicateConfirmed = !empty($input['isDuplicateConfirmed']);
 $duplicateReason = trim((string) ($input['duplicateReason'] ?? ''));
 
@@ -28,6 +29,10 @@ if ($studentId === '') {
 $allowedCategories = ['kilik-kiyafet', 'sac', 'sakal', 'arma', 'makyaj', 'aksesuar', 'gec-gelme', 'diger'];
 if (!in_array($category, $allowedCategories, true)) {
     json_response(['error' => 'Geçersiz disiplin/düzen kategorisi.'], 422);
+}
+
+if (mb_strlen($duplicateReason) > 1000) {
+    json_response(['error' => 'Tekrar onay gerekçesi en fazla 1000 karakter olabilir.'], 422);
 }
 
 // Öğrencinin bu okulda kayıtlı olduğunu doğrula
@@ -44,6 +49,22 @@ if (!$student) {
     json_response(['error' => 'Öğrenci bulunamadı veya bu okul kapsamında değil.'], 404);
 }
 
+$targetAcademicYearId = $student['academic_year_id'];
+if ($academicYearIdInput !== '') {
+    $ayStmt = $pdo->prepare(
+        'SELECT id FROM academic_years WHERE id = :id AND school_id = :school_id LIMIT 1'
+    );
+    $ayStmt->execute([
+        'id'        => $academicYearIdInput,
+        'school_id' => $user['schoolId'],
+    ]);
+    $matchedYear = $ayStmt->fetch();
+    if (!$matchedYear) {
+        json_response(['error' => 'Geçersiz eğitim-öğretim yılı kimliği.'], 422);
+    }
+    $targetAcademicYearId = $matchedYear['id'];
+}
+
 if ($dateTime !== '') {
     $parsedTs = strtotime($dateTime);
     if ($parsedTs === false) {
@@ -55,115 +76,141 @@ if ($dateTime !== '') {
 }
 $todayDate  = date('Y-m-d', strtotime($recordDate));
 
-// Aynı gün aynı kategori mükerrerlik kontrolü (PDF Şartnamesi Bölüm 4)
-if (!$isDuplicateConfirmed) {
-    $dupStmt = $pdo->prepare(
-        "SELECT id, recorded_at AS dateTime, created_by_name AS createdBy
-         FROM order_records
-         WHERE school_id = :school_id
-           AND student_id = :student_id
-           AND category = :category
-           AND status = 'active'
-           AND DATE(recorded_at) = :today
-         LIMIT 1"
-    );
-    $dupStmt->execute([
-        'school_id'  => $user['schoolId'],
-        'student_id' => $studentId,
-        'category'   => $category,
-        'today'      => $todayDate,
-    ]);
-    $duplicate = $dupStmt->fetch();
-
-    if ($duplicate) {
-        json_response([
-            'isDuplicateWarning' => true,
-            'existingRecord'     => $duplicate,
-            'message'            => 'Bu öğrenci hakkında bugün aynı kategoride zaten bir kayıt girilmiş. Devam etmek için onaylayın.',
-        ], 409);
-    }
-}
-
 $id = 'rec_' . bin2hex(random_bytes(16));
 $hasDuplicateReasonCol = odis_column_exists($pdo, 'order_records', 'duplicate_reason');
+$storedDuplicateReason = ($isDuplicateConfirmed && $duplicateReason !== '') ? $duplicateReason : null;
 
+$manageTx = !$pdo->inTransaction();
+if ($manageTx) {
+    $pdo->beginTransaction();
+}
+
+try {
+    // Aynı gün aynı kategori mükerrerlik kontrolü (PDF Şartnamesi Bölüm 4)
+    if (!$isDuplicateConfirmed) {
+        $dupStmt = $pdo->prepare(
+            "SELECT id, recorded_at AS dateTime, created_by_name AS createdBy
+             FROM order_records
+             WHERE school_id = :school_id
+               AND student_id = :student_id
+               AND category = :category
+               AND status = 'active'
+               AND DATE(recorded_at) = :today
+             LIMIT 1"
+        );
+        $dupStmt->execute([
+            'school_id'  => $user['schoolId'],
+            'student_id' => $studentId,
+            'category'   => $category,
+            'today'      => $todayDate,
+        ]);
+        $duplicate = $dupStmt->fetch();
+
+        if ($duplicate) {
+            if ($manageTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            json_response([
+                'isDuplicateWarning' => true,
+                'existingRecord'     => $duplicate,
+                'message'            => 'Bu öğrenci hakkında bugün aynı kategoride zaten bir kayıt girilmiş. Devam etmek için onaylayın.',
+            ], 409);
+        }
+    }
+
+    if ($hasDuplicateReasonCol) {
+        $insert = $pdo->prepare(
+            "INSERT INTO order_records (id, school_id, academic_year_id, student_id, student_class,
+                                        category, description, recorded_at, created_by_id, created_by_name,
+                                        is_duplicate_confirmed, duplicate_reason, status)
+             VALUES (:id, :school_id, :ay_id, :student_id, :class,
+                     :category, :description, :recorded_at, :creator_id, :creator_name,
+                     :is_dup, :dup_reason, 'active')"
+        );
+
+        $insert->execute([
+            'id'           => $id,
+            'school_id'    => $user['schoolId'],
+            'ay_id'        => $targetAcademicYearId,
+            'student_id'   => $studentId,
+            'class'        => $student['class_name'],
+            'category'     => $category,
+            'description'  => $description,
+            'recorded_at'  => $recordDate,
+            'creator_id'   => $user['id'],
+            'creator_name' => $user['displayName'],
+            'is_dup'       => $isDuplicateConfirmed ? 1 : 0,
+            'dup_reason'   => $storedDuplicateReason,
+        ]);
+    } else {
+        $insert = $pdo->prepare(
+            "INSERT INTO order_records (id, school_id, academic_year_id, student_id, student_class,
+                                        category, description, recorded_at, created_by_id, created_by_name,
+                                        is_duplicate_confirmed, status)
+             VALUES (:id, :school_id, :ay_id, :student_id, :class,
+                     :category, :description, :recorded_at, :creator_id, :creator_name,
+                     :is_dup, 'active')"
+        );
+
+        $insert->execute([
+            'id'           => $id,
+            'school_id'    => $user['schoolId'],
+            'ay_id'        => $targetAcademicYearId,
+            'student_id'   => $studentId,
+            'class'        => $student['class_name'],
+            'category'     => $category,
+            'description'  => $description,
+            'recorded_at'  => $recordDate,
+            'creator_id'   => $user['id'],
+            'creator_name' => $user['displayName'],
+            'is_dup'       => $isDuplicateConfirmed ? 1 : 0,
+        ]);
+    }
+
+    $auditAction = $isDuplicateConfirmed ? 'CONFIRM_DUPLICATE_RECORD' : 'CREATE_ORDER_RECORD';
+    $auditMessage = "Disiplin/düzen kaydı eklendi: {$student['first_name']} {$student['last_name']} ({$category})";
+    if ($isDuplicateConfirmed) {
+        $auditMessage .= $duplicateReason !== '' ? " (Tekrar onay gerekçesi: {$duplicateReason})" : ' (Aynı gün tekrarı onaylandı)';
+    }
+
+    write_audit(
+        $pdo,
+        $user,
+        $auditAction,
+        'order_record',
+        $id,
+        $auditMessage
+    );
+
+    if ($manageTx) {
+        $pdo->commit();
+    }
+} catch (Throwable $e) {
+    if ($manageTx && $pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    error_log('Order record create error: ' . $e->getMessage());
+    json_response(['error' => 'Düzen kaydı oluşturulurken veritabanı hatası oluştu.'], 500);
+}
+
+$recordPayload = [
+    'id'                   => $id,
+    'schoolId'             => $user['schoolId'],
+    'academicYearId'       => $targetAcademicYearId,
+    'studentId'            => $studentId,
+    'studentClass'         => $student['class_name'],
+    'category'             => $category,
+    'description'          => $description,
+    'dateTime'             => $recordDate,
+    'createdBy'            => $user['displayName'],
+    'isDuplicateConfirmed' => $isDuplicateConfirmed,
+    'status'               => 'active',
+];
 if ($hasDuplicateReasonCol) {
-    $insert = $pdo->prepare(
-        "INSERT INTO order_records (id, school_id, academic_year_id, student_id, student_class,
-                                    category, description, recorded_at, created_by_id, created_by_name,
-                                    is_duplicate_confirmed, duplicate_reason, status)
-         VALUES (:id, :school_id, :ay_id, :student_id, :class,
-                 :category, :description, :recorded_at, :creator_id, :creator_name,
-                 :is_dup, :dup_reason, 'active')"
-    );
-
-    $insert->execute([
-        'id'           => $id,
-        'school_id'    => $user['schoolId'],
-        'ay_id'        => $student['academic_year_id'],
-        'student_id'   => $studentId,
-        'class'        => $student['class_name'],
-        'category'     => $category,
-        'description'  => $description,
-        'recorded_at'  => $recordDate,
-        'creator_id'   => $user['id'],
-        'creator_name' => $user['displayName'],
-        'is_dup'       => $isDuplicateConfirmed ? 1 : 0,
-        'dup_reason'   => ($isDuplicateConfirmed && $duplicateReason !== '') ? $duplicateReason : null,
-    ]);
-} else {
-    $insert = $pdo->prepare(
-        "INSERT INTO order_records (id, school_id, academic_year_id, student_id, student_class,
-                                    category, description, recorded_at, created_by_id, created_by_name,
-                                    is_duplicate_confirmed, status)
-         VALUES (:id, :school_id, :ay_id, :student_id, :class,
-                 :category, :description, :recorded_at, :creator_id, :creator_name,
-                 :is_dup, 'active')"
-    );
-
-    $insert->execute([
-        'id'           => $id,
-        'school_id'    => $user['schoolId'],
-        'ay_id'        => $student['academic_year_id'],
-        'student_id'   => $studentId,
-        'class'        => $student['class_name'],
-        'category'     => $category,
-        'description'  => $description,
-        'recorded_at'  => $recordDate,
-        'creator_id'   => $user['id'],
-        'creator_name' => $user['displayName'],
-        'is_dup'       => $isDuplicateConfirmed ? 1 : 0,
-    ]);
+    $recordPayload['duplicateReason'] = $storedDuplicateReason;
 }
-
-$auditAction = $isDuplicateConfirmed ? 'CONFIRM_DUPLICATE_RECORD' : 'CREATE_ORDER_RECORD';
-$auditMessage = "Disiplin/düzen kaydı eklendi: {$student['first_name']} {$student['last_name']} ({$category})";
-if ($isDuplicateConfirmed) {
-    $auditMessage .= $duplicateReason !== '' ? " (Tekrar onay gerekçesi: {$duplicateReason})" : ' (Aynı gün tekrarı onaylandı)';
-}
-
-write_audit(
-    $pdo,
-    $user,
-    $auditAction,
-    'order_record',
-    $id,
-    $auditMessage
-);
 
 json_response([
     'success' => true,
-    'record'  => [
-        'id'                   => $id,
-        'schoolId'             => $user['schoolId'],
-        'academicYearId'       => $student['academic_year_id'],
-        'studentId'            => $studentId,
-        'studentClass'         => $student['class_name'],
-        'category'             => $category,
-        'description'          => $description,
-        'dateTime'             => $recordDate,
-        'createdBy'            => $user['displayName'],
-        'isDuplicateConfirmed' => $isDuplicateConfirmed,
-        'status'               => 'active',
-    ],
+    'record'  => $recordPayload,
 ], 201);

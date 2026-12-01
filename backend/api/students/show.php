@@ -34,24 +34,35 @@ if (!$student) {
 }
 
 // Düzen kayıtları
+$recWorkflow = odis_has_columns($pdo, 'order_records', ['duplicate_reason', 'cancellation_decision', 'cancellation_requested_by_name', 'cancellation_requested_at', 'cancellation_decision_notes', 'cancellation_reviewed_by_name', 'cancellation_reviewed_at']);
+$recExtSelect = $recWorkflow
+    ? 'duplicate_reason AS duplicateReason, cancellation_requested_by_name AS cancellationRequestedBy, cancellation_requested_at AS cancellationRequestedAt, cancellation_decision AS cancellationDecision, cancellation_decision_notes AS cancellationDecisionNotes, cancellation_reviewed_by_name AS cancellationReviewedBy, cancellation_reviewed_at AS cancellationReviewedAt,'
+    : '';
+
 $recStmt = $pdo->prepare(
-    'SELECT id, school_id AS schoolId, academic_year_id AS academicYearId, student_id AS studentId,
+    "SELECT id, school_id AS schoolId, academic_year_id AS academicYearId, student_id AS studentId,
             student_class AS studentClass, category, description, recorded_at AS dateTime,
-            created_by_name AS createdBy, status, cancel_reason AS cancelReason
+            created_by_id AS createdById, created_by_name AS createdBy,
+            is_duplicate_confirmed AS isDuplicateConfirmed, {$recExtSelect}
+            status, cancel_reason AS cancelReason, cancelled_by_name AS cancelledBy, cancelled_at AS cancelledAt
      FROM order_records
      WHERE student_id = :student_id AND school_id = :school_id
-     ORDER BY recorded_at DESC'
+     ORDER BY recorded_at DESC"
 );
 $recStmt->execute(['student_id' => $studentId, 'school_id' => $user['schoolId']]);
 $records = $recStmt->fetchAll();
 
 // İdari işlemler
+$actHasStatus = odis_column_exists($pdo, 'admin_actions', 'status');
+$actExtSelect = $actHasStatus ? 'status, cancel_reason AS cancelReason, cancelled_at AS cancelledAt,' : '';
+$actWhereStatus = $actHasStatus ? " AND status != 'cancelled'" : '';
+
 $actStmt = $pdo->prepare(
-    'SELECT id, school_id AS schoolId, academic_year_id AS academicYearId, student_id AS studentId,
-            action_type AS actionType, description, action_date AS date, created_by_name AS createdBy
+    "SELECT id, school_id AS schoolId, academic_year_id AS academicYearId, student_id AS studentId,
+            action_type AS actionType, description, {$actExtSelect} action_date AS date, created_by_name AS createdBy
      FROM admin_actions
-     WHERE student_id = :student_id AND school_id = :school_id
-     ORDER BY action_date DESC'
+     WHERE student_id = :student_id AND school_id = :school_id{$actWhereStatus}
+     ORDER BY action_date DESC"
 );
 $actStmt->execute(['student_id' => $studentId, 'school_id' => $user['schoolId']]);
 $actions = $actStmt->fetchAll();
