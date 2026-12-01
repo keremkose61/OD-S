@@ -1272,6 +1272,33 @@
   color: #b91c1c;
 }
 
+/* === Responsive Form & Action Helpers === */
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-md);
+}
+
+.form-grid-3 {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: var(--space-md);
+}
+
+.action-buttons-row {
+  display: flex;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+
+.action-buttons-row > .btn:first-child {
+  flex: 1;
+}
+
+.content-grid-dashboard {
+  grid-template-columns: 1.2fr 1fr;
+}
+
 /* === Multi-Filter Bar in Reports === */
 .reports-filter-bar {
   background: #ffffff;

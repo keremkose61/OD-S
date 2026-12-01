@@ -132,10 +132,10 @@ final class OdisMigration
             $this->logPhase($this->currentPhase);
             $this->verifyTables($pdo, $dryRun);
 
-            // 9. Personel kullanıcı tohum verileri kontrolü (Idempotent)
+            // 9. Personel kullanıcı tohum verileri kontrolü (Idempotent, yalnızca odis_test + env parola ile)
             $this->currentPhase = 'Faz 7: Personel Kullanıcı Tohum Verisi Kontrolü';
             $this->logPhase($this->currentPhase);
-            $this->seedStaffUsers($pdo, $skipSeed, $dryRun);
+            $this->seedStaffUsers($pdo, $targetDb, $skipSeed, $dryRun);
 
             $this->printSuccess($targetDb, $dryRun);
 
@@ -482,10 +482,24 @@ final class OdisMigration
         }
     }
 
-    private function seedStaffUsers(PDO $pdo, bool $skipSeed, bool $dryRun): void
+    private function seedStaffUsers(PDO $pdo, string $targetDb, bool $skipSeed, bool $dryRun): void
     {
         if ($skipSeed) {
             echo "   ℹ '--skip-seed' parametresi nedeniyle personel tohum verisi atlandı.\n";
+            return;
+        }
+
+        if ($targetDb !== 'odis_test') {
+            echo "   🔒 Güvenlik Politikası: Canlı '$targetDb' veritabanına varsayılan test kullanıcıları eklenmez.\n";
+            echo "      Gerçek hesap oluşturmak için: php backend/scripts/create_user.php <kullanici> <rol> <school_id>\n";
+            return;
+        }
+
+        $seedPassword = getenv('ODIS_TEST_SEED_PASSWORD');
+        if (!is_string($seedPassword) || strlen($seedPassword) < 12) {
+            echo "   ℹ Varsayılan demo parolaları güvenlik nedeniyle kaldırılmıştır.\n";
+            echo "      Test kullanıcıları oluşturmak için ODIS_TEST_SEED_PASSWORD (>=12 karakter) ortam değişkenini tanımlayın\n";
+            echo "      veya 'php backend/scripts/create_user.php' betiğini kullanın.\n";
             return;
         }
 
@@ -495,21 +509,21 @@ final class OdisMigration
             return;
         }
 
-        echo "   Varsayılan personel kullanıcıları oluşturuluyor... ";
+        echo "   Test ortamı personel kullanıcıları oluşturuluyor... ";
         if ($dryRun) {
             echo "✓ (Dry-run simülasyonu: Tohum verisi yazılmadı).\n";
             return;
         }
 
-        $defaultUsers = [
-            // Kaşif Kalkavan AL
-            ['school_kasif', 'ogretmen', 'odis123', 'Ayşe Kaya (Öğretmen)', 'teacher'],
-            ['school_kasif', 'rehberlik', 'odis123', 'Selin Danışman (Rehberlik)', 'counselor'],
-            ['school_kasif', 'mudur', 'odis123', 'Müdür Yrd. Ali Vural', 'admin'],
-            // Atatürk Fen Lisesi
-            ['school_ataturk', 'afl_ogretmen', 'odis123', 'Barış Koç (Öğretmen - AFL)', 'teacher'],
-            ['school_ataturk', 'afl_rehberlik', 'odis123', 'Derya Demir (Rehberlik - AFL)', 'counselor'],
-            ['school_ataturk', 'afl_mudur', 'odis123', 'Zeynep Çelik (Müdür - AFL)', 'admin'],
+        $testUsers = [
+            // Kaşif Kalkavan AL (yalnızca izole odis_test ortamı)
+            ['school_kasif', 'ogretmen', $seedPassword, 'Ayşe Kaya (Öğretmen)', 'teacher'],
+            ['school_kasif', 'rehberlik', $seedPassword, 'Selin Danışman (Rehberlik)', 'counselor'],
+            ['school_kasif', 'mudur', $seedPassword, 'Müdür Yrd. Ali Vural', 'admin'],
+            // Atatürk Fen Lisesi (yalnızca izole odis_test ortamı)
+            ['school_ataturk', 'afl_ogretmen', $seedPassword, 'Barış Koç (Öğretmen - AFL)', 'teacher'],
+            ['school_ataturk', 'afl_rehberlik', $seedPassword, 'Derya Demir (Rehberlik - AFL)', 'counselor'],
+            ['school_ataturk', 'afl_mudur', $seedPassword, 'Zeynep Çelik (Müdür - AFL)', 'admin'],
         ];
 
         $ins = $pdo->prepare(
@@ -517,7 +531,7 @@ final class OdisMigration
              VALUES (:s_id, :u, :p, :d, :r)'
         );
 
-        foreach ($defaultUsers as $u) {
+        foreach ($testUsers as $u) {
             $ins->execute([
                 's_id' => $u[0],
                 'u'    => $u[1],
@@ -526,7 +540,7 @@ final class OdisMigration
                 'r'    => $u[4],
             ]);
         }
-        echo "✓ 6 varsayılan personel kullanıcısı eklendi.\n";
+        echo "✓ 6 izole test personel kullanıcısı eklendi.\n";
     }
 
     private function handleFailure(Throwable $e): void

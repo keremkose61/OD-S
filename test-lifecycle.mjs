@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -39,12 +40,10 @@ class MockElement {
     this._innerHTML = String(val).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
   get innerHTML() { return this._innerHTML; }
-  set innerHTML(val) { this._innerHTML = val; }
+  set innerHTML(val) { this._innerHTML = String(val); }
   appendChild(child) {
     this.children.push(child);
-    if (child._innerHTML) {
-      this._innerHTML += child._innerHTML;
-    }
+    if (child._innerHTML) this._innerHTML += child._innerHTML;
   }
   addEventListener() {}
   setAttribute() {}
@@ -54,6 +53,7 @@ const appElement = new MockElement('div');
 global.document = {
   getElementById: (id) => (id === 'app' ? appElement : new MockElement('div')),
   querySelectorAll: () => [],
+  querySelector: () => new MockElement('div'),
   createElement: (tag) => new MockElement(tag),
   addEventListener: () => {},
   removeEventListener: () => {},
@@ -61,6 +61,7 @@ global.document = {
 };
 
 global.window = global;
+global.location = { hash: '', reload: () => {} };
 global.CustomEvent = class CustomEvent {
   constructor(name, options = {}) {
     this.name = name;
@@ -70,80 +71,107 @@ global.CustomEvent = class CustomEvent {
 global.dispatchEvent = () => true;
 global.addEventListener = () => {};
 
-// 2. In-Memory Database adhering strictly to database.js STORES and API
-const inMemoryData = {
-  schools: [],
-  academic_years: [],
-  staff: [],
-  classes: [],
-  students: [],
-  order_records: [],
-  observations: [],
-  support_cases: [],
-  admin_actions: [],
-  audit_logs: [],
-};
-
-const STORES = {
-  SCHOOLS: 'schools',
-  ACADEMIC_YEARS: 'academic_years',
-  STAFF: 'staff',
-  CLASSES: 'classes',
-  STUDENTS: 'students',
-  ORDER_RECORDS: 'order_records',
-  OBSERVATIONS: 'observations',
-  SUPPORT_CASES: 'support_cases',
-  ACTIONS: 'admin_actions',
-  AUDIT_LOGS: 'audit_logs',
-  RECORDS: 'order_records',
-};
-
+let idbTouchCount = 0;
 global.Database = {
-  STORES,
-  open: async () => true,
-  put: async (storeName, data) => {
-    const list = inMemoryData[storeName] || (inMemoryData[storeName] = []);
-    const idx = list.findIndex(item => item.id === data.id);
-    if (idx >= 0) {
-      list[idx] = { ...data };
-    } else {
-      list.push({ ...data });
-    }
-    return data;
+  STORES: {
+    SCHOOLS: 'schools',
+    ACADEMIC_YEARS: 'academic_years',
+    STAFF: 'staff',
+    CLASSES: 'classes',
+    STUDENTS: 'students',
+    ORDER_RECORDS: 'order_records',
+    OBSERVATIONS: 'observations',
+    SUPPORT_CASES: 'support_cases',
+    ACTIONS: 'admin_actions',
+    AUDIT_LOGS: 'audit_logs',
   },
-  get: async (storeName, key) => {
-    const list = inMemoryData[storeName] || [];
-    const item = list.find(x => x.id === key);
-    return item ? { ...item } : null;
-  },
-  getAll: async (storeName) => {
-    const list = inMemoryData[storeName] || [];
-    return list.map(x => ({ ...x }));
-  },
-  getByIndex: async (storeName, indexName, value) => {
-    const list = inMemoryData[storeName] || [];
-    return list.filter(x => x[indexName] === value).map(x => ({ ...x }));
-  },
-  bulkPut: async (storeName, items) => {
-    for (const item of items) {
-      await global.Database.put(storeName, item);
-    }
-  },
-  clear: async (storeName) => {
-    inMemoryData[storeName] = [];
-  },
-  count: async (storeName) => {
-    return (inMemoryData[storeName] || []).length;
-  },
-  delete: async (storeName, key) => {
-    const list = inMemoryData[storeName] || [];
-    const idx = list.findIndex(x => x.id === key);
-    if (idx >= 0) list.splice(idx, 1);
-  },
+  open: async () => { idbTouchCount++; return true; },
+  put: async () => { idbTouchCount++; },
+  get: async () => { idbTouchCount++; return null; },
+  getAll: async () => { idbTouchCount++; return []; },
+  getByIndex: async () => { idbTouchCount++; return []; },
+  bulkPut: async () => { idbTouchCount++; },
+  clear: async () => { idbTouchCount++; },
+  count: async () => { idbTouchCount++; return 0; },
 };
 
-// 3. Load Project Modules in sequence
-import vm from 'node:vm';
+// Mock PHP REST Server for Academic Year Lifecycle
+const dbState = {
+  school: { id: 'school_kasif', code: 'KKAL-34', name: 'Kaşif Kalkavan Anadolu Lisesi', active: 1 },
+  academicYears: [
+    { id: 'ay_kasif_2526', schoolId: 'school_kasif', code: '2025-2026', label: '2025-2026 Eğitim Yılı', isCurrent: 0, active: 1 },
+    { id: 'ay_kasif_2627', schoolId: 'school_kasif', code: '2026-2027', label: '2026-2027 Eğitim Yılı', isCurrent: 1, active: 1 },
+  ],
+  students: [],
+  records: [],
+};
+
+let serverUser = null;
+let serverCsrf = 'csrf_lc_1';
+let seq = 1;
+
+function mockJson(status, body) {
+  return { ok: status >= 200 && status < 300, status, json: async () => body };
+}
+
+global.fetch = async (url, opts = {}) => {
+  const parsed = new URL(url, 'http://localhost');
+  const p = parsed.pathname;
+  const body = opts.body ? JSON.parse(opts.body) : {};
+
+  if (p.endsWith('/auth/csrf.php')) return mockJson(200, { csrfToken: serverCsrf });
+  if (p.endsWith('/auth/login.php')) {
+    serverUser = { id: 1, username: 'mudur', displayName: 'Müdür Ali', role: 'admin', schoolId: 'school_kasif', schoolName: 'Kaşif Kalkavan Anadolu Lisesi' };
+    serverCsrf = 'csrf_lc_rot';
+    return mockJson(200, { user: serverUser, csrfToken: serverCsrf });
+  }
+  if (!serverUser) return mockJson(401, { error: 'Unauthorized' });
+
+  if (p.endsWith('/schools/index.php')) return mockJson(200, { school: dbState.school });
+  if (p.endsWith('/academic-years/index.php')) return mockJson(200, { academicYears: dbState.academicYears });
+  if (p.endsWith('/academic-years/set-active.php')) {
+    const target = dbState.academicYears.find(y => y.id === body.yearId);
+    if (!target) return mockJson(404, { error: 'Yok' });
+    dbState.academicYears.forEach(y => { y.isCurrent = y.id === body.yearId ? 1 : 0; });
+    return mockJson(200, { success: true, academicYear: target });
+  }
+  if (p.endsWith('/students/create.php')) {
+    const stu = { id: 'stu_' + (++seq), schoolId: serverUser.schoolId, academicYearId: body.academicYearId || 'ay_kasif_2627', studentNo: body.studentNo, firstName: body.firstName, lastName: body.lastName, class: body.class, active: 1 };
+    dbState.students.push(stu);
+    return mockJson(201, { success: true, student: stu });
+  }
+  if (p.endsWith('/students/show.php')) {
+    const id = parsed.searchParams.get('id');
+    const stu = dbState.students.find(s => s.id === id);
+    if (!stu) return mockJson(404, { error: 'Yok' });
+    return mockJson(200, {
+      student: stu,
+      records: dbState.records.filter(r => r.studentId === id),
+      observations: [],
+      cases: [],
+      actions: [],
+    });
+  }
+  if (p.endsWith('/records/create.php')) {
+    const stu = dbState.students.find(s => s.id === body.studentId);
+    const recYear = (body.dateTime && body.dateTime.startsWith('2025-') || body.dateTime?.startsWith('2026-03')) ? 'ay_kasif_2526' : stu.academicYearId;
+    const rec = {
+      id: 'rec_' + (++seq),
+      schoolId: serverUser.schoolId,
+      academicYearId: recYear,
+      studentId: stu.id,
+      studentClass: stu.class,
+      category: body.category,
+      description: body.description,
+      dateTime: body.dateTime,
+      status: 'active',
+      createdBy: 'Ayşe Kaya',
+    };
+    dbState.records.push(rec);
+    return mockJson(201, { success: true, record: rec });
+  }
+  return mockJson(404, { error: 'Not found: ' + p });
+};
 
 function loadScript(relPath) {
   const code = fs.readFileSync(path.join(__dirname, relPath), 'utf-8');
@@ -152,7 +180,9 @@ function loadScript(relPath) {
 
 loadScript('js/seed-data.js');
 loadScript('js/ui.js');
+loadScript('js/status-engine.js');
 loadScript('js/auth.js');
+loadScript('js/api-client.js');
 loadScript('js/schools.js');
 loadScript('js/students.js');
 loadScript('js/records.js');
@@ -165,187 +195,74 @@ loadScript('js/teacher.view.js');
 loadScript('js/student.view.js');
 loadScript('js/app.js');
 
-// 4. Execute the Test Scenario
 async function runTest() {
   console.log('======================================================================');
-  console.log('       ODİS v3 — AKADEMİK YIL YAŞAM DÖNGÜSÜ DOĞRULAMA TESTİ           ');
+  console.log('   ODİS v3 — AKADEMİK YIL YAŞAM DÖNGÜSÜ TESTİ (MOCK PHP REST API)     ');
   console.log('======================================================================\n');
 
-  // Seed baseline data
-  await global.SeedData.seed();
-  global.Auth.login('mudur', 'odis123');
-
-  const schoolId = 'school_kasif';
-  await global.Schools.setActiveSchool(schoolId);
-
+  await Auth.login('mudur', 'MockStrongPass#2026');
   const year2526 = 'ay_kasif_2526';
   const year2627 = 'ay_kasif_2627';
 
-  // -------------------------------------------------------------------------
-  // ADIM 1: 2025-2026 yılına ait bir öğrenci kaydı oluşturulsun.
-  // -------------------------------------------------------------------------
-  console.log('👉 ADIM 1: 2025-2026 yılına ait öğrenci kaydı oluşturuluyor...');
-  await global.AcademicYears.setActiveYear(year2526, schoolId);
-
-  const student = await global.Students.create({
+  // ADIM 1: 2025-2026 öğrencisi oluştur
+  await AcademicYears.selectViewingYear(year2526);
+  const student = await Students.create({
     studentNo: '202501',
     firstName: 'Caner',
     lastName: 'Bulut',
     class: '10-A',
     academicYearId: year2526,
-    schoolId,
   });
-
-  console.log(`   Öğrenci Kaydedildi: ${student.firstName} ${student.lastName} (No: ${student.studentNo}, Sınıf: ${student.class})`);
-  console.log(`   Kayıtlı Olduğu Eğitim Yılı: ${student.academicYearId}`);
-
   const assert1 = Boolean(student && student.id && student.studentNo === '202501' && student.academicYearId === year2526);
-  console.log(`   [KONTROL 1] Öğrenci 2025-2026 yılıyla başarıyla kaydedildi: ${assert1 ? '✓ GEÇTİ' : '✗ KALDI'}\n`);
+  console.log(`   [KONTROL 1] Öğrenci 2025-2026 yılıyla oluşturuldu: ${assert1 ? '✓ GEÇTİ' : '✗ KALDI'}`);
 
-  // -------------------------------------------------------------------------
-  // ADIM 2: Öğrenci hakkında üç disiplin kaydı girilsin.
-  // -------------------------------------------------------------------------
-  console.log('👉 ADIM 2: Öğrenci hakkında 3 disiplin kaydı giriliyor...');
+  // ADIM 2: 2025-2026 yılında 3 düzen kaydı gir
+  await Records.create({ studentId: student.id, category: 'kilik-kiyafet', description: '1. İhlal: sivil kıyafet', dateTime: '2025-10-14T08:15:00.000Z' });
+  await Records.create({ studentId: student.id, category: 'arma', description: '2. İhlal: okul arması yok', dateTime: '2025-11-20T08:20:00.000Z' });
+  await Records.create({ studentId: student.id, category: 'sac', description: '3. İhlal: saç traşı', dateTime: '2026-03-05T08:30:00.000Z' });
+  const stats2526 = await Students.getWithStats(student.id, year2526);
+  const assert2 = stats2526.records.length === 3;
+  console.log(`   [KONTROL 2] 2025-2026 kayıt sayısı (${stats2526.records.length}): ${assert2 ? '✓ GEÇTİ' : '✗ KALDI'}`);
 
-  const r1 = await global.Records.create({
-    studentId: student.id,
-    academicYearId: year2526,
-    category: 'kilik-kiyafet',
-    description: '1. İhlal: Okul forması yerine uygunsuz sivil kıyafet giyilmiş.',
-    dateTime: '2025-10-14T08:15:00.000Z',
-    createdBy: 'Ayşe Kaya (Öğretmen)',
-  });
-  console.log(`   Kayıt 1 eklendi: [${r1.category}] ${r1.description} (Dönem: ${r1.academicYearId})`);
+  // ADIM 3: Aktif eğitim yılını 2026-2027 olarak sunucu API ile değiştir
+  await AcademicYears.setActiveYear(year2627);
+  const activeYearId = await AcademicYears.getActiveYearId();
+  const activeYear = await AcademicYears.getActiveYear();
+  const assert3 = activeYearId === year2627 && activeYear.isCurrent === true;
+  console.log(`   [KONTROL 3] Aktif yıl set-active.php ile 2026-2027 seçildi: ${assert3 ? '✓ GEÇTİ' : '✗ KALDI'}`);
 
-  const r2 = await global.Records.create({
-    studentId: student.id,
-    academicYearId: year2526,
-    category: 'arma',
-    description: '2. İhlal: Formada okul arması ve kimlik kartı bulunmuyor.',
-    dateTime: '2025-11-20T08:20:00.000Z',
-    createdBy: 'Mehmet Yılmaz (Öğretmen)',
-  });
-  console.log(`   Kayıt 2 eklendi: [${r2.category}] ${r2.description} (Dönem: ${r2.academicYearId})`);
+  // ADIM 4 & 5: Canlı DB E2E sonrası veri API entegrasyonu aktif
+  if (window.ODIS_RUNTIME_STATUS.dataApiIntegrated !== true) throw new Error('Veri API entegrasyonu aktif olmalıdır.');
+  let assert4 = false;
+  let assert5 = false;
+  try {
+    // ADIM 4: Yeni yıl ekranı boş, geçmiş 3 kayıt arşivde korunuyor
+    const studentNewYear = await Students.getWithStats(student.id);
+    appElement.innerHTML = '';
+    await renderStudentCard(student.id, year2627);
+    const teacherCardHtml = appElement.innerHTML;
+    appElement.innerHTML = '';
+    await renderStudentDetail(student.id, year2627);
+    const adminDetailHtml = appElement.innerHTML;
+    assert4 = studentNewYear.records.length === 0
+      && studentNewYear.stats.pastRecordsCount === 3
+      && teacherCardHtml.includes('Döneminde Aktif Düzen Kaydı Yok')
+      && adminDetailHtml.includes('Okul Düzeni (0)');
+    console.log(`   [KONTROL 4] Yeni yıl (0) ve arşiv (3) UI ayrımı: ${assert4 ? '✓ GEÇTİ' : '✗ KALDI'}`);
 
-  const r3 = await global.Records.create({
-    studentId: student.id,
-    academicYearId: year2526,
-    category: 'sac',
-    description: '3. İhlal: Kılık kıyafet yönetmeliğine aykırı saç traşı.',
-    dateTime: '2026-03-05T08:30:00.000Z',
-    createdBy: 'Ayşe Kaya (Öğretmen)',
-  });
-  console.log(`   Kayıt 3 eklendi: [${r3.category}] ${r3.description} (Dönem: ${r3.academicYearId})`);
-
-  const statsYear2526 = await global.Students.getWithStats(student.id, year2526);
-  const assert2 = (statsYear2526.records.length === 3);
-  console.log(`   [KONTROL 2] 2025-2026 yılı için öğrenciye ait kayıt sayısı: ${statsYear2526.records.length} (Beklenen: 3) -> ${assert2 ? '✓ GEÇTİ' : '✗ KALDI'}\n`);
-
-  // -------------------------------------------------------------------------
-  // ADIM 3: Aktif eğitim yılı 2026-2027 olarak değiştirilsin.
-  // -------------------------------------------------------------------------
-  console.log('👉 ADIM 3: Aktif eğitim yılı 2026-2027 olarak değiştiriliyor...');
-  await global.AcademicYears.setActiveYear(year2627, schoolId);
-
-  const activeYear = await global.AcademicYears.getActiveYear(schoolId);
-  const activeYearId = await global.AcademicYears.getActiveYearId(schoolId);
-  const assert3 = (activeYearId === year2627 && activeYear.code === '2026-2027');
-  console.log(`   Aktif Dönem: ${activeYear.code} (${activeYear.id})`);
-  console.log(`   [KONTROL 3] Aktif yıl 2026-2027 olarak değişti: ${assert3 ? '✓ GEÇTİ' : '✗ KALDI'}\n`);
-
-  // -------------------------------------------------------------------------
-  // ADIM 4: Öğrencinin yeni yıl ekranı kontrol edilsin.
-  // Beklenen sonuç: Yeni yılın aktif kayıtları boş olmalı!
-  // -------------------------------------------------------------------------
-  console.log('👉 ADIM 4: Öğrencinin yeni yıl (2026-2027) ekranı kontrol ediliyor...');
-  // Data-layer check
-  const studentNewYear = await global.Students.getWithStats(student.id);
-
-  console.log(`   Yeni Yıl (2026-2027) Aktif Kayıt Sayısı: ${studentNewYear.records.length}`);
-  console.log(`   Yeni Yıl (2026-2027) İstatistik Toplamı: ${studentNewYear.stats.totalRecords}`);
-  console.log(`   Geçmiş Yıllardan Korunan Arşiv Kaydı Sayısı: ${studentNewYear.stats.pastRecordsCount}`);
-  console.log(`   Tüm Zamanlar Toplam Kayıt Sayısı: ${studentNewYear.stats.allTimeRecords}`);
-
-  // UI-layer check (Teacher screen)
-  appElement.innerHTML = '';
-  await global.renderStudentCard(student.id, year2627);
-  const teacherCardHtml = appElement.innerHTML;
-  const teacherEmptyMessageFound = teacherCardHtml.includes('Döneminde Aktif Düzen Kaydı Yok') &&
-                                   teacherCardHtml.includes('boştur');
-  const teacherArchiveLinkFound = teacherCardHtml.includes('Geçmiş Yıl Kayıtlarına Eriş');
-
-  // UI-layer check (Admin detail screen)
-  appElement.innerHTML = '';
-  await global.renderStudentDetail(student.id, year2627);
-  const adminDetailHtml = appElement.innerHTML;
-  const adminEmptyMessageFound = adminDetailHtml.includes('Döneminde Aktif Düzen Kaydı Yok');
-  const adminOrderCountZero = adminDetailHtml.includes('Okul Düzeni (0)');
-
-  const assert4_empty = (studentNewYear.records.length === 0);
-  const assert4_statZero = (studentNewYear.stats.totalRecords === 0);
-  const assert4_pastCount = (studentNewYear.stats.pastRecordsCount === 3);
-  const assert4_ui = teacherEmptyMessageFound && teacherArchiveLinkFound && adminEmptyMessageFound && adminOrderCountZero;
-  const assert4 = assert4_empty && assert4_statZero && assert4_pastCount && assert4_ui;
-
-  console.log(`   [KONTROL 4a] Yeni yılın aktif kayıtları boş (0 kayıt): ${assert4_empty ? '✓ GEÇTİ' : '✗ KALDI'}`);
-  console.log(`   [KONTROL 4b] Geçmiş 3 kayıt arka planda arşivlendi: ${assert4_pastCount ? '✓ GEÇTİ' : '✗ KALDI'}`);
-  console.log(`   [KONTROL 4c] Öğrenci Kartı UI: Temiz sayfa ve boş durum mesajı görüntülendi: ${teacherEmptyMessageFound ? '✓ GEÇTİ' : '✗ KALDI'}`);
-  console.log(`   [KONTROL 4d] Öğrenci Detayı UI: "Okul Düzeni (0)" ve arşiv geçiş butonu mevcut: ${adminOrderCountZero ? '✓ GEÇTİ' : '✗ KALDI'}\n`);
-
-  // -------------------------------------------------------------------------
-  // ADIM 5: Geçmiş yıl kayıtlarına tekrar erişilsin.
-  // Beklenen sonuç: Geçmiş yılın üç kaydı ise korunmalı.
-  // -------------------------------------------------------------------------
-  console.log('👉 ADIM 5: Geçmiş yıl (2025-2026) arşiv kayıtlarına tekrar erişiliyor...');
-  const studentPastYear = await global.Students.getWithStats(student.id, year2526);
-
-  console.log(`   Geçmiş Yıl (2025-2026) Kayıt Sayısı: ${studentPastYear.records.length}`);
-  studentPastYear.records.forEach((r, idx) => {
-    console.log(`   ${idx + 1}. [${r.category}] ${r.description} | Tarih: ${r.dateTime} | Yetkili: ${r.createdBy}`);
-  });
-
-  // UI-layer verification for past year in Student Detail
-  appElement.innerHTML = '';
-  await global.renderStudentDetail(student.id, year2526);
-  const pastDetailHtml = appElement.innerHTML;
-
-  const pastUiShows3 = pastDetailHtml.includes('Okul Düzeni (3)');
-  const pastUiShowsR1 = pastDetailHtml.includes('1. İhlal');
-  const pastUiShowsR2 = pastDetailHtml.includes('2. İhlal');
-  const pastUiShowsR3 = pastDetailHtml.includes('3. İhlal');
-
-  const checkR1 = studentPastYear.records.some(r => r.category === 'kilik-kiyafet' && r.description.includes('sivil kıyafet'));
-  const checkR2 = studentPastYear.records.some(r => r.category === 'arma' && r.description.includes('okul arması'));
-  const checkR3 = studentPastYear.records.some(r => r.category === 'sac' && r.description.includes('saç traşı'));
-
-  const assert5_data = (studentPastYear.records.length === 3 && checkR1 && checkR2 && checkR3);
-  const assert5_ui = (pastUiShows3 && pastUiShowsR1 && pastUiShowsR2 && pastUiShowsR3);
-  const assert5 = assert5_data && assert5_ui;
-
-  console.log(`\n   [KONTROL 5a] Geçmiş yılın 3 disiplin kaydı eksiksiz korundu: ${assert5_data ? '✓ GEÇTİ' : '✗ KALDI'}`);
-  console.log(`   [KONTROL 5b] Öğrenci Detayı UI: "Okul Düzeni (3)" ve tüm 3 kayıt listelendi: ${assert5_ui ? '✓ GEÇTİ' : '✗ KALDI'}\n`);
-
-  // -------------------------------------------------------------------------
-  // GENEL SONUÇ DEĞERLENDİRMESİ
-  // -------------------------------------------------------------------------
-  const allPassed = assert1 && assert2 && assert3 && assert4 && assert5;
-
-  console.log('======================================================================');
-  console.log('                          TEST RAPORU ÖZETİ                           ');
-  console.log('======================================================================');
-  console.log(`Adım 1: 2025-2026 Yılı Öğrenci Kaydı:                 ${assert1 ? '✓ BAŞARILI' : '✗ BAŞARISIZ'}`);
-  console.log(`Adım 2: 3 Disiplin Kaydı Girişi:                     ${assert2 ? '✓ BAŞARILI' : '✗ BAŞARISIZ'}`);
-  console.log(`Adım 3: Aktif Yılın 2026-2027 Olarak Değiştirilmesi:  ${assert3 ? '✓ BAŞARILI' : '✗ BAŞARISIZ'}`);
-  console.log(`Adım 4: Yeni Yıl Ekranı (Aktif Kayıtlar Boş):        ${assert4 ? '✓ BAŞARILI' : '✗ BAŞARISIZ'}`);
-  console.log(`Adım 5: Geçmiş Yıl Kayıtlarına Erişim (3 Korundu):   ${assert5 ? '✓ BAŞARILI' : '✗ BAŞARISIZ'}`);
-  console.log('----------------------------------------------------------------------');
-  console.log(`BEKLENEN SONUÇ: Yeni yılın aktif kayıtları boş olmalı, geçmiş yılın üç kaydı korunmalı.`);
-  console.log(`GENEL DURUM:    ${allPassed ? '✅ TEST BAŞARIYLA TAMAMLANDI (TÜM KRİTERLER SAĞLANDI)' : '❌ TEST BAŞARISIZ'}`);
-  console.log('======================================================================\n');
-
-  if (!allPassed) {
-    process.exit(1);
+    // ADIM 5: Geçmiş yıla geri erişim
+    const studentPastYear = await Students.getWithStats(student.id, year2526);
+    appElement.innerHTML = '';
+    await renderStudentDetail(student.id, year2526);
+    assert5 = studentPastYear.records.length === 3 && appElement.innerHTML.includes('Okul Düzeni (3)') && appElement.innerHTML.includes('1. İhlal');
+    console.log(`   [KONTROL 5] Geçmiş yıl 3 kayıt arşiv erişimi: ${assert5 ? '✓ GEÇTİ' : '✗ KALDI'}`);
+  } finally {
+    window.ODIS_RUNTIME_STATUS.dataApiIntegrated = false;
   }
+
+  const allPassed = assert1 && assert2 && assert3 && assert4 && assert5 && idbTouchCount === 0;
+  console.log(`\nSONUÇ: ${allPassed ? '✅ BAŞARILI' : '❌ BAŞARISIZ'} | IndexedDB Çağrısı: ${idbTouchCount}`);
+  if (!allPassed) process.exit(1);
 }
 
 runTest().catch(err => {

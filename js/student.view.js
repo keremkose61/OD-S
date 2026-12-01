@@ -9,6 +9,9 @@
    ============================================================ */
 
 async function renderStudentSearch() {
+  if (typeof window !== 'undefined' && window.Router && !window.Router.enforceViewAccess(window.Router.ROUTES.STUDENT_SEARCH)) {
+    return;
+  }
   const app = document.getElementById('app');
   const screen = document.createElement('div');
   screen.className = 'screen active';
@@ -120,6 +123,9 @@ async function loadStudentSearchResults() {
    ============================================================ */
 
 async function renderStudentCard(studentId, selectedYearId = null) {
+  if (typeof window !== 'undefined' && window.Router && !window.Router.enforceViewAccess(window.Router.ROUTES.STUDENT_CARD)) {
+    return;
+  }
   const app = document.getElementById('app');
   const screen = document.createElement('div');
   screen.className = 'screen active';
@@ -176,13 +182,16 @@ async function renderStudentCard(studentId, selectedYearId = null) {
           : '';
         const isCancelled = (r.status === 'cancelled');
         const isCancellationRequested = (r.status === 'cancellation_requested');
+        const cancelReasonText = r.cancelReason || r.cancellationRequest?.reason || '';
+        const cancelApproverText = r.cancellationReviewedBy || r.cancelledBy || r.cancellationApproval?.approvedBy || 'İdare';
+        const cancelDecisionNotesText = r.cancellationDecisionNotes || r.cancellationApproval?.notes || cancelReasonText;
         const statusBadge = isCancelled
-          ? `<span class="badge badge-cancelled" title="İptal Gerekçesi: ${UI.escapeHtml(r.cancellationApproval?.notes || r.cancellationRequest?.reason || '')}">🚫 İPTAL EDİLDİ</span>`
+          ? `<span class="badge badge-cancelled" title="İptal Gerekçesi: ${UI.escapeHtml(cancelDecisionNotesText)}">🚫 İPTAL EDİLDİ</span>`
           : (isCancellationRequested
-            ? `<span class="badge badge-cancellation-requested" title="İptal Talebi Beklemede: ${UI.escapeHtml(r.cancellationRequest?.reason || '')}">⏳ İptal Talebi İnceleniyor</span>`
+            ? `<span class="badge badge-cancellation-requested" title="İptal Talebi Beklemede: ${UI.escapeHtml(cancelReasonText)}">⏳ İptal Talebi İnceleniyor</span>`
             : '');
         const reportBtn = (!isCancelled && !isCancellationRequested)
-          ? `<button type="button" class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px;color:var(--text-muted)" onclick="window.showReportIncorrectRecordModal('${r.id}', '${student.id}')" title="Hatalı Kayıt Bildir">⚠ Hatalı Kayıt Bildir</button>`
+          ? `<button type="button" class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px;color:var(--text-muted)" onclick="window.showReportIncorrectRecordModal('${UI.escapeHtml(r.id)}', '${UI.escapeHtml(student.id)}')" title="Hatalı Kayıt Bildir">⚠ Hatalı Kayıt Bildir</button>`
           : '';
         return `
           <div class="timeline-item" style="${isCancelled ? 'opacity:0.6;background:#fafafa;' : ''}">
@@ -195,9 +204,9 @@ async function renderStudentCard(studentId, selectedYearId = null) {
                 <div style="margin-left:auto">${reportBtn}</div>
               </div>
               <div class="timeline-desc" style="${isCancelled ? 'text-decoration:line-through;color:var(--text-muted);' : ''}">${UI.escapeHtml(r.description || 'Açıklama belirtilmedi.')}</div>
-              ${isCancelled && r.cancellationRequest ? `
+              ${isCancelled && (cancelReasonText || cancelDecisionNotesText) ? `
                 <div style="font-size:11px;color:#b91c1c;margin-top:2px">
-                  İptal Nedeni: ${UI.escapeHtml(r.cancellationRequest.reason)} (${UI.escapeHtml(r.cancellationApproval?.approvedBy || 'İdare')} tarafından onaylandı)
+                  İptal Nedeni: ${UI.escapeHtml(cancelReasonText || cancelDecisionNotesText)} (${UI.escapeHtml(cancelApproverText)} tarafından onaylandı)
                 </div>
               ` : ''}
               <div class="timeline-author">${UI.Icons.user} ${UI.escapeHtml(r.createdBy)}</div>
@@ -251,26 +260,38 @@ async function renderStudentCard(studentId, selectedYearId = null) {
   // Support cases overview (Section 4: Strict Privacy Boundaries)
   const isCounselor = Auth.canViewPrivateCounselingNotes();
   const supportHtml = student.supportCases.length > 0
-    ? student.supportCases.map(sc => `
+    ? student.supportCases.map(sc => {
+        const publicSummary = sc.description || sc.notes || '';
+        const sessionNotesList = Array.isArray(sc.privateSessionNotes) ? sc.privateSessionNotes : [];
+        return `
         <div class="card" style="margin-bottom:var(--space-sm);border-left:4px solid #0891b2">
           <div class="card-body" style="padding:var(--space-md)">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-xs)">
-              <strong>${UI.escapeHtml(sc.title)}</strong>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-xs);flex-wrap:wrap;gap:6px">
+              <strong>${UI.escapeHtml(sc.title || 'Rehberlik Süreci')}</strong>
               ${UI.getSupportStatusBadge(sc.status)}
             </div>
+            ${publicSummary ? `<p style="font-size:var(--font-sm);color:var(--text-secondary);white-space:pre-line;margin-bottom:6px">${UI.escapeHtml(publicSummary)}</p>` : ''}
+            ${sc.adminResultNote ? `<div style="font-size:var(--font-xs);background:#f0fdf4;border-left:3px solid #16a34a;padding:6px 10px;border-radius:4px;margin-top:4px"><strong>İdareye Sonuç Notu:</strong> ${UI.escapeHtml(sc.adminResultNote)}</div>` : ''}
+            ${sc.counselorRecommendation ? `<div style="font-size:var(--font-xs);color:#0369a1;margin-top:4px"><strong>Değerlendirme Önerisi:</strong> ${UI.escapeHtml(sc.counselorRecommendation)}</div>` : ''}
             ${isCounselor
-              ? `<p style="font-size:var(--font-sm);color:var(--text-secondary);white-space:pre-line">${UI.escapeHtml(sc.notes)}</p>`
+              ? (sessionNotesList.length > 0 ? `
+                  <div style="margin-top:8px;padding:8px 10px;background:#faf5ff;border:1px solid #e9d5ff;border-radius:var(--radius-md);font-size:var(--font-xs)">
+                    <strong style="color:#6b21a8">🔒 Özel Görüşme Notları:</strong>
+                    ${sessionNotesList.map(n => `<div style="margin-top:4px">• <span>${UI.formatDate(n.session_date || n.created_at)}:</span> ${UI.escapeHtml(n.note)}</div>`).join('')}
+                  </div>
+                ` : '')
               : `<div style="background:var(--bg-tertiary);border-radius:var(--radius-md);padding:var(--space-sm) var(--space-md);font-size:var(--font-xs);color:var(--text-secondary);display:flex;align-items:center;gap:var(--space-xs);margin-top:var(--space-xs);border:1px dashed var(--border-color)">
                   <span style="font-size:14px">🔒</span>
                   <span>Özel rehberlik görüşme detayları ve değerlendirmeler KVKK ve mesleki gizlilik uyarınca yalnızca Rehberlik Servisi yetkililerine açıktır.</span>
                 </div>`
             }
             <div style="font-size:11px;color:var(--text-muted);margin-top:var(--space-xs)">
-              Sorumlu: ${UI.escapeHtml(sc.assignedTo)} • Son Güncelleme: ${UI.formatDate(sc.updatedAt)}
+              Kaynak/Sorumlu: ${UI.escapeHtml(sc.assignedTo || sc.referralSource || 'Rehberlik Servisi')} • Açılış: ${UI.formatDate(sc.openedAt || sc.updatedAt)}
             </div>
           </div>
         </div>
-      `).join('')
+      `;
+      }).join('')
     : `<div class="empty-state" style="padding:var(--space-md);background:var(--bg-tertiary)">
         <p class="empty-desc">Aktif rehberlik süreci bulunmuyor.</p>
        </div>`;
@@ -357,11 +378,11 @@ async function renderStudentCard(studentId, selectedYearId = null) {
         </div>
 
         <!-- Actions Row -->
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-sm);margin-bottom:var(--space-xl)">
-          <button class="btn btn-primary btn-lg" onclick="Router.navigate(Router.ROUTES.NEW_RECORD, {id:'${student.id}'})">
+        <div class="action-buttons-row" style="margin-bottom:var(--space-xl)">
+          <button class="btn btn-primary btn-lg" onclick="Router.navigate(Router.ROUTES.NEW_RECORD, {id:'${UI.escapeHtml(student.id)}'})">
             ${UI.Icons.plus} Düzen Kaydı Ekle
           </button>
-          <button class="btn btn-outline btn-lg" style="border-color:#7c3aed;color:#7c3aed" onclick="Router.navigate(Router.ROUTES.NEW_OBSERVATION, {id:'${student.id}'})">
+          <button class="btn btn-outline btn-lg" style="border-color:#7c3aed;color:#7c3aed" onclick="Router.navigate(Router.ROUTES.NEW_OBSERVATION, {id:'${UI.escapeHtml(student.id)}'})">
             ${UI.Icons.messageSquare} Gözlem Bildir
           </button>
         </div>
@@ -426,6 +447,9 @@ async function renderStudentCard(studentId, selectedYearId = null) {
    ============================================================ */
 
 async function renderStudentDetail(studentId, selectedYearId = null) {
+  if (typeof window !== 'undefined' && window.Router && !window.Router.enforceViewAccess(window.Router.ROUTES.STUDENT_DETAIL)) {
+    return;
+  }
   const app = document.getElementById('app');
   const screen = document.createElement('div');
   screen.className = 'screen active';
@@ -640,8 +664,14 @@ async function renderStudentDetail(studentId, selectedYearId = null) {
                 </div>
                 ${isCounselor || isAdmin ? `
                   <p style="font-size:var(--font-sm);color:var(--text-secondary);white-space:pre-line;background:var(--bg-tertiary);padding:var(--space-md);border-radius:var(--radius-md)">
-                    ${UI.escapeHtml(sc.notes || 'Açıklama girilmedi.')}
+                    ${UI.escapeHtml(sc.adminResultNote || sc.description || sc.notes || 'Açıklama girilmedi.')}
                   </p>
+                  ${isCounselor && Array.isArray(sc.privateSessionNotes) && sc.privateSessionNotes.length > 0 ? `
+                    <div style="margin-top:var(--space-xs);padding:var(--space-sm);border-radius:var(--radius-sm);background:rgba(124,58,237,0.06);border:1px solid rgba(124,58,237,0.2)">
+                      <div style="font-size:11px;font-weight:700;color:#6d28d9;margin-bottom:4px">🔒 Özel Rehberlik Görüşme Notları</div>
+                      ${sc.privateSessionNotes.map(n => `<div style="font-size:12px;color:var(--text-primary);margin-top:2px">• ${UI.escapeHtml(n.note || n)}</div>`).join('')}
+                    </div>
+                  ` : ''}
                 ` : `
                   <div style="background:var(--bg-tertiary);border-radius:var(--radius-md);padding:var(--space-sm) var(--space-md);font-size:var(--font-xs);color:var(--text-secondary);display:flex;align-items:center;gap:var(--space-xs);border:1px dashed var(--border-color);margin:var(--space-xs) 0">
                     <span style="font-size:14px">🔒</span>
@@ -649,7 +679,7 @@ async function renderStudentDetail(studentId, selectedYearId = null) {
                   </div>
                 `}
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:var(--space-sm);font-size:var(--font-xs);color:var(--text-muted)">
-                  <span>Sorumlu: ${UI.escapeHtml(sc.assignedTo)} • Son Güncelleme: ${UI.formatDate(sc.updatedAt)}</span>
+                  <span>Sorumlu: ${UI.escapeHtml(sc.assignedTo || sc.referralSource || 'Rehberlik Servisi')} • Son Güncelleme: ${UI.formatDate(sc.updatedAt || sc.openedAt)}</span>
                   ${isCounselor || isAdmin ? `
                     <button class="btn btn-outline btn-sm" onclick="showUpdateSupportModal('${sc.id}', '${student.id}')">
                       Görüşme Notu / Güncelle

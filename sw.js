@@ -27,6 +27,7 @@ const PRECACHE_ASSETS = [
   './js/ui.js',
   './js/status-engine.js',
   './js/auth.js',
+  './js/api-client.js',
   './js/schools.js',
   './js/students.js',
   './js/records.js',

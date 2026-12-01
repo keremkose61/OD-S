@@ -18,11 +18,27 @@ if (!is_array($students) || empty($students)) {
     json_response(['error' => 'İçe aktarılacak geçerli öğrenci listesi bulunamadı.'], 422);
 }
 
-// Aktif akademik yılı belirle
+// Akademik yıl belirleme ve okul aidiyeti doğrulaması
 if ($academicYearId === '') {
     $ayStmt = $pdo->prepare('SELECT id FROM academic_years WHERE school_id = :school_id AND is_current = 1 LIMIT 1');
     $ayStmt->execute(['school_id' => $user['schoolId']]);
-    $academicYearId = (string) ($ayStmt->fetchColumn() ?: 'ay_default');
+    $academicYearId = (string) ($ayStmt->fetchColumn() ?: '');
+
+    if ($academicYearId === '') {
+        $ayFallbackStmt = $pdo->prepare('SELECT id FROM academic_years WHERE school_id = :school_id ORDER BY start_date DESC LIMIT 1');
+        $ayFallbackStmt->execute(['school_id' => $user['schoolId']]);
+        $academicYearId = (string) ($ayFallbackStmt->fetchColumn() ?: '');
+    }
+
+    if ($academicYearId === '') {
+        json_response(['error' => 'Bu okul için tanımlı geçerli bir akademik yıl bulunamadı.'], 422);
+    }
+} else {
+    $ayCheck = $pdo->prepare('SELECT id FROM academic_years WHERE id = :id AND school_id = :school_id LIMIT 1');
+    $ayCheck->execute(['id' => $academicYearId, 'school_id' => $user['schoolId']]);
+    if (!$ayCheck->fetch()) {
+        json_response(['error' => 'Belirtilen akademik yıl bu okula ait değil veya geçersiz.'], 422);
+    }
 }
 
 // Mevcut öğrenci numaralarını hafızaya al (hızlı mükerrer kontrolü için)
@@ -100,7 +116,10 @@ foreach ($students as $idx => $row) {
 // Veritabanına toplu ekleme (Transaction)
 $importedCount = 0;
 if (!empty($validRows)) {
-    $pdo->beginTransaction();
+    $manageTx = !$pdo->inTransaction();
+    if ($manageTx) {
+        $pdo->beginTransaction();
+    }
     try {
         $stmt = $pdo->prepare(
             'INSERT INTO students (id, school_id, academic_year_id, student_no, first_name, last_name, class_name, gender, avatar_color)
@@ -112,8 +131,6 @@ if (!empty($validRows)) {
             $importedCount++;
         }
 
-        $pdo->commit();
-
         write_audit(
             $pdo,
             $user,
@@ -122,9 +139,16 @@ if (!empty($validRows)) {
             null,
             "Toplu öğrenci aktarımı: $importedCount öğrenci başarıyla eklendi."
         );
+
+        if ($manageTx) {
+            $pdo->commit();
+        }
     } catch (Throwable $e) {
-        $pdo->rollBack();
-        json_response(['error' => 'Toplu aktarım sırasında veritabanı hatası oluştu: ' . $e->getMessage()], 500);
+        if ($manageTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('Student import error: ' . $e->getMessage());
+        json_response(['error' => 'Toplu aktarım sırasında veritabanı hatası oluştu.'], 500);
     }
 }
 

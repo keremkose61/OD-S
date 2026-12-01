@@ -308,10 +308,23 @@ const ORDER_RECORD_DESCRIPTIONS = {
 };
 
 /**
- * Seed the database with ODİS v2 / v3 demo data.
+ * Seed the IndexedDB database with isolated test/demo fixtures.
+ * Security rule: Never runs automatically in browser/production mode.
+ * Requires explicit test-environment activation.
  */
-async function seedDatabase() {
-  if (localStorage.getItem(SEED_KEY) === 'true') {
+async function seedDatabase(options = {}) {
+  const isNodeRunner = typeof process !== 'undefined' && process.versions != null && process.versions.node != null;
+  const isExplicitTestFlag = Boolean(
+    options?.allowTestSeed === true ||
+    (typeof window !== 'undefined' && window.__ODIS_TEST_CONFIG__?.enableAutoSeed === true)
+  );
+
+  if (!isExplicitTestFlag && !isNodeRunner) {
+    console.warn('[ODİS Security] Demo veri yükleme (seed) normal oturumlarda devre dışı bırakılmıştır.');
+    return false;
+  }
+
+  if (localStorage.getItem(SEED_KEY) === 'true' && options?.force !== true) {
     return false;
   }
 

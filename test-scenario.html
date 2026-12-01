@@ -158,8 +158,8 @@
       try {
         // 0. Init Database & Auth
         await Database.open();
-        await SeedData.seed();
-        Auth.login('mudur', 'odis123'); // Admin privileges
+        await SeedData.seed({ allowTestSeed: true });
+        await Auth.login('mudur', ''); // Requires active PHP backend credentials
 
         const schoolId = 'school_kasif';
         await Schools.setActiveSchool(schoolId);
